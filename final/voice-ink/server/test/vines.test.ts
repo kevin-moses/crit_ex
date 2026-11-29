@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FRAME_BYTES, PANEL, type DeviceId } from '../src/domain.ts';
-import { FULL, pairSeed } from '../src/growth.ts';
+import { FULL, circleSeed } from '../src/growth.ts';
 import { drawVines, growVines, type Rect } from '../src/render/vines.ts';
 import { inkAt } from './pixels.ts';
 
@@ -55,7 +55,7 @@ test('the vines frame the checkerboard note at 12 and cover it at 30', () => {
       }
     }
   }
-  for (const seed of [1, 2, pairSeed('a' as DeviceId, 'b' as DeviceId)]) {
+  for (const seed of [1, 2, circleSeed(['a', 'b'] as DeviceId[])]) {
     for (const iteration of [12, FULL]) {
       const frame = note.slice();
       drawVines(frame, growVines(seed), iteration / FULL, lines);

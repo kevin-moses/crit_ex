@@ -1,7 +1,15 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { isDeviceId } from './devices.ts';
-import type { DeviceId, Message } from './domain.ts';
+import { isDeviceId, isDeviceIdList } from './devices.ts';
+import type { Device, Message } from './domain.ts';
+
+type Board = Pick<Device, 'id' | 'peers'>;
+
+function between(message: Message, board: Board): boolean {
+  return message.from === board.id
+    ? message.to.some(id => board.peers.includes(id))
+    : message.to.includes(board.id) && board.peers.includes(message.from);
+}
 
 export class MessageLog {
   readonly #path: string;
@@ -24,8 +32,9 @@ export class MessageLog {
       try {
         const row = JSON.parse(line);
         if (!row || typeof row !== 'object') continue;
-        const { id, from, to, sentAt, text } = row;
-        if (typeof id === 'string' && isDeviceId(from) && isDeviceId(to) && typeof text === 'string' &&
+        const { id, from, sentAt, text } = row;
+        const to = typeof row.to === 'string' ? [row.to] : row.to;
+        if (typeof id === 'string' && isDeviceId(from) && isDeviceIdList(to) && typeof text === 'string' &&
             typeof sentAt === 'string' && Number.isFinite(Date.parse(sentAt))) {
           log.#messages.push({ id, from, to, sentAt, text });
         }
@@ -41,11 +50,11 @@ export class MessageLog {
     appendFileSync(this.#path, JSON.stringify(message) + '\n');
     this.#messages.push(message);
   }
-  latest(from: DeviceId, to: DeviceId): Message | undefined {
-    return this.#messages.findLast(m => m.from === from && m.to === to);
+  latestFor(board: Board): Message | undefined {
+    return this.#messages.findLast(m => m.to.includes(board.id) && board.peers.includes(m.from));
   }
-  conversation(a: DeviceId, b: DeviceId, limit: number): readonly Message[] {
+  conversation(board: Board, limit: number): readonly Message[] {
     if (limit <= 0) return [];
-    return this.#messages.filter(m => (m.from === a && m.to === b) || (m.from === b && m.to === a)).slice(-limit);
+    return this.#messages.filter(m => between(m, board)).slice(-limit);
   }
 }

@@ -3,7 +3,7 @@ import { normalizePcm } from './audio.ts';
 import type { DeviceDirectory } from './devices.ts';
 import { MIN_UPLOAD_BYTES } from './domain.ts';
 import type { Card, Device, DeviceId, Draft, Growth, Message, SendError } from './domain.ts';
-import { pairSeed, vineIteration } from './growth.ts';
+import { circleSeed, vineIteration } from './growth.ts';
 import type { MessageLog } from './message-log.ts';
 import { idleCard, noteCard } from './screen.ts';
 
@@ -45,7 +45,7 @@ export class VoiceRelay {
     }
     const text = transcript.replace(/\s+/g, ' ').trim();
     if (!text) throw new RelayError('no_speech');
-    const draft = { id: newId(), from: from.id, to: from.peer, recordedAt: this.#now().toISOString(), text };
+    const draft = { id: newId(), from: from.id, to: from.peers, recordedAt: this.#now().toISOString(), text };
     this.#drafts.set(from.id, draft);
     console.info(`${from.id} draft ${JSON.stringify(text.slice(0, 40))}`);
     return draft;
@@ -57,7 +57,7 @@ export class VoiceRelay {
     this.#drafts.delete(from.id);
     const message = { id: draft.id, from: draft.from, to: draft.to, sentAt: this.#now().toISOString(), text: draft.text };
     this.#deps.log.add(message);
-    console.info(`${from.id} -> ${from.peer} ${JSON.stringify(draft.text.slice(0, 40))}`);
+    console.info(`${from.id} -> ${draft.to.join(',')} ${JSON.stringify(draft.text.slice(0, 40))}`);
     return message;
   }
 
@@ -68,18 +68,20 @@ export class VoiceRelay {
   growth(viewer: Device): Growth {
     const sentAt = this.conversation(viewer, Infinity).map(note => note.sentAt);
     return {
-      seed: pairSeed(viewer.id, viewer.peer),
+      seed: circleSeed([viewer.id, ...viewer.peers]),
       iteration: vineIteration(sentAt, viewer.timeZone, this.#now()),
     };
   }
 
   screen(device: Device): Card {
-    const peer = this.#deps.devices.get(device.peer)!;
-    const latest = this.#deps.log.latest(peer.id, device.id);
+    const { devices, log } = this.#deps;
+    const latest = log.latestFor(device);
     const growth = this.growth(device);
-    return latest ? noteCard(peer, latest, growth) : idleCard(peer, growth);
+    return latest
+      ? noteCard(devices.get(latest.from)!, latest, growth)
+      : idleCard(device.peers.map(id => devices.get(id)!), growth);
   }
   conversation(device: Device, limit: number): readonly Message[] {
-    return this.#deps.log.conversation(device.id, device.peer, limit);
+    return this.#deps.log.conversation(device, limit);
   }
 }

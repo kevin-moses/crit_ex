@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import example from '../devices.example.json' with { type: 'json' };
 import { DeviceDirectory } from '../src/devices.ts';
+import type { DeviceId } from '../src/domain.ts';
+import { circleSeed } from '../src/growth.ts';
 import { MessageLog } from '../src/message-log.ts';
 import { VoiceRelay, type SpeechToText } from '../src/relay.ts';
 
@@ -36,6 +38,7 @@ test('two boards read their peer’s newest note across sends, errors and restar
   assert.equal(calls.length, 0);
   reply = '  can you\n grab oat milk ';
   const milk = await deliver(relay, a, pcm);
+  assert.deepEqual(milk.to, ['b']);
   assert.ok(Buffer.from(calls[0]).readInt16LE(0) > 29000);
   assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben.');
   assert.deepEqual(relay.screen(b), { text: 'Ana: can you grab oat milk', growth });
@@ -54,7 +57,7 @@ test('two boards read their peer’s newest note across sends, errors and restar
   assert.deepEqual(relay.conversation(a, 20), [milk, onWay, bread]);
   assert.deepEqual(relay.conversation(b, 1), [bread]);
   const legacy = { ...bread, id: 'legacy' };
-  appendFileSync(path, JSON.stringify({ ...legacy, attachments: [{ kind: 'ascii', name: 'star', lines: ['*'] }] }) + '\n');
+  appendFileSync(path, JSON.stringify({ ...legacy, to: 'b', attachments: [{ kind: 'ascii', name: 'star', lines: ['*'] }] }) + '\n');
   appendFileSync(path, JSON.stringify({ ...milk, sentAt: 'nope' }) + '\n');
   appendFileSync(path, '{"id":');
   const reopened = open();
@@ -94,7 +97,7 @@ test('a draft reaches the peer only after the sender confirms it', async t => {
   const relay = open();
   const pcm = Buffer.alloc(9600);
   const first = await relay.draft(a, pcm);
-  assert.deepEqual(first, { id: 'id-1', from: 'a', to: 'b', recordedAt: '2026-11-24T18:12:00.000Z', text: 'first take' });
+  assert.deepEqual(first, { id: 'id-1', from: 'a', to: ['b'], recordedAt: '2026-11-24T18:12:00.000Z', text: 'first take' });
   assert.equal(relay.screen(b).text, 'Hold the button to talk to Ana.');
   assert.deepEqual(relay.conversation(a, 20), []);
 
@@ -104,7 +107,7 @@ test('a draft reaches the peer only after the sender confirms it', async t => {
   assert.throws(() => relay.send(b, second.id), { code: 'draft_expired' });
   relay.cancel(b, second.id);
   const message = relay.send(a, second.id);
-  assert.deepEqual(message, { id: 'id-2', from: 'a', to: 'b', sentAt: '2026-11-24T18:12:00.000Z', text: 'second take' });
+  assert.deepEqual(message, { id: 'id-2', from: 'a', to: ['b'], sentAt: '2026-11-24T18:12:00.000Z', text: 'second take' });
   assert.equal(relay.screen(b).text, 'Ana: second take');
   assert.throws(() => relay.send(a, second.id), { code: 'draft_expired' });
 
@@ -115,4 +118,47 @@ test('a draft reaches the peer only after the sender confirms it', async t => {
   const pending = await relay.draft(b, pcm);
   assert.throws(() => open().send(b, pending.id), { code: 'draft_expired' });
   assert.deepEqual(open().conversation(a, 20), [message]);
+});
+
+test('a board with several peers sends to all of them and hears from each', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'messages.jsonl');
+  const [ana, ben] = example.devices;
+  const devices = DeviceDirectory.parse({ devices: [
+    { ...ana, peers: ['b', 'c'] }, ben, { ...ben, id: 'c', name: 'Cy', peers: ['a'], token: 'change-me-c-0000000000' },
+  ] });
+  const [a, b, c] = devices.all();
+  let reply = '';
+  const open = () => new VoiceRelay({
+    devices, log: MessageLog.open(path), now: () => new Date('2026-11-24T18:12:00Z'), stt: { async transcribe() { return reply; } },
+  });
+  const relay = open();
+  const pcm = Buffer.alloc(9600, 1);
+  const deliver = async (from: typeof a) => relay.send(from, (await relay.draft(from, pcm)).id);
+  assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben and Cy.');
+  assert.equal(relay.screen(c).text, 'Hold the button to talk to Ana.');
+
+  reply = 'dinner at six';
+  const dinner = await deliver(a);
+  assert.deepEqual(dinner.to, ['b', 'c']);
+  assert.equal(relay.screen(b).text, 'Ana: dinner at six');
+  assert.equal(relay.screen(c).text, 'Ana: dinner at six');
+  assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben and Cy.');
+  reply = 'running late';
+  const late = await deliver(b);
+  assert.deepEqual(late.to, ['a']);
+  assert.equal(relay.screen(a).text, 'Ben: running late');
+  assert.equal(relay.screen(c).text, 'Ana: dinner at six');
+  reply = 'bringing dessert';
+  const dessert = await deliver(c);
+  assert.equal(relay.screen(a).text, 'Cy: bringing dessert');
+  assert.equal(relay.screen(b).text, 'Ana: dinner at six');
+
+  const reopened = open();
+  assert.deepEqual(reopened.conversation(a, 20), [dinner, late, dessert]);
+  assert.deepEqual(reopened.conversation(b, 20), [dinner, late]);
+  assert.deepEqual(reopened.conversation(c, 20), [dinner, dessert]);
+  assert.equal(reopened.growth(a).seed, circleSeed(['a', 'b', 'c'] as DeviceId[]));
+  assert.equal(reopened.growth(b).seed, circleSeed(['a', 'b'] as DeviceId[]));
 });

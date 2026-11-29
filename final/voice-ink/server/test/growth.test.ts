@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairSeed, vineIteration } from '../src/growth.ts';
+import { circleSeed, vineIteration } from '../src/growth.ts';
 import { parseTimeZone } from '../src/schedule.ts';
 import { isDeviceId } from '../src/devices.ts';
 
@@ -30,9 +30,12 @@ test('each board counts silence on its local calendar', () => {
   assert.equal(vineIteration(sentAt, parseTimeZone('America/Los_Angeles'), wake), 5);
 });
 
-test('the seed belongs to the pair in either direction', () => {
+test('the seed belongs to the circle in any order and keeps existing pairs unchanged', () => {
   const [a, b, c] = ['a', 'b', 'c'];
   assert.ok(isDeviceId(a) && isDeviceId(b) && isDeviceId(c));
-  assert.equal(pairSeed(a, b), pairSeed(b, a));
-  assert.notEqual(pairSeed(a, b), pairSeed(a, c));
+  assert.equal(circleSeed([a, b]), 246123018);
+  assert.equal(circleSeed([a, b]), circleSeed([b, a]));
+  assert.notEqual(circleSeed([a, b]), circleSeed([a, c]));
+  assert.equal(circleSeed([a, b, c]), circleSeed([c, a, b]));
+  assert.notEqual(circleSeed([a, b, c]), circleSeed([a, b]));
 });

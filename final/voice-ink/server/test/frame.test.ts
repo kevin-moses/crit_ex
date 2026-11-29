@@ -18,7 +18,7 @@ test('packed bits start at the high bit of each padded row', () => {
 });
 
 const cases = [
-  ['idle', 'text', 20, 2], ['hi', 'text', 20, 1], ['miss', 'text', 20, 2],
+  ['idle', 'text', 20, 2], ['group', 'text', 20, 2], ['hi', 'text', 20, 1], ['miss', 'text', 20, 2],
   ['onway', 'text', 20, 2], ['milk', 'text', 20, 2], ['rain', 'text', 20, 3],
   ['landed', 'text', 20, 4], ['house', 'text', 20, 3], ['bakery', 'text', 16, 5],
   ['ramble', 'text', 14, 7], ['huge', 'cut', 14, 7], ['longword', 'text', 20, 3],
