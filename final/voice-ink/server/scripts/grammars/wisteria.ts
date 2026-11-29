@@ -52,7 +52,6 @@ function grow(seed: number): readonly Segment[] {
       }
     }
 
-    // A side rail runs down from the corner to mid-height.
     let parent = strandA, y = rail(corner, 1), x = corner;
     for (let k = 1; y + 3 <= 64; k++) {
       const nx = corner + (random() - 0.5) * 2, ny = y + 3;

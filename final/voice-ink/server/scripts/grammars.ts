@@ -211,7 +211,7 @@ function page(data: PageData, step: number): string {
   button { min-height: 36px; padding: 6px 12px; border: 1px solid #c9c6bc; border-radius: 18px; background: #fff;
            font: inherit; color: inherit; cursor: pointer; }
   button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .slider { display: flex; align-items: center; gap: 8px; min-height: 36px; flex: 1 1 260px; }
+  .slider { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 36px; flex: 1 1 260px; }
   .slider input { flex: 1; min-width: 120px; accent-color: var(--accent); }
   .slider label { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 15.5em; }
   #play { min-width: 76px; }
@@ -348,7 +348,7 @@ function tick() {
 function togglePlay() {
   state.playing = !state.playing;
   clearTimeout(timer);
-  if (state.playing) timer = setTimeout(tick, 250);
+  if (state.playing) timer = setTimeout(tick, state.iteration >= 30 ? 1000 : 250);
   render();
 }
 function setIteration(value) {
