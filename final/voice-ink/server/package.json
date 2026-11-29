@@ -10,7 +10,9 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p .",
     "preview": "node scripts/preview.ts",
-    "simulate": "node --env-file-if-exists=.env scripts/simulate.ts"
+    "simulate": "node --env-file-if-exists=.env scripts/simulate.ts",
+    "capture": "node scripts/capture.ts",
+    "benchmark": "node --env-file-if-exists=.env scripts/benchmark.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.0",
