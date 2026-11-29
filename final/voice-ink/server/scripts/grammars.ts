@@ -9,6 +9,7 @@ import { inkAt } from '../test/pixels.ts';
 import { previewCards } from './preview.ts';
 import { creeper } from './grammars/creeper.ts';
 import { hedgerow } from './grammars/hedgerow.ts';
+import { meander } from './grammars/meander.ts';
 import { scrollwork } from './grammars/scrollwork.ts';
 import { AROUND, type Grammar } from './grammars/shared.ts';
 import { wisteria } from './grammars/wisteria.ts';
@@ -29,7 +30,7 @@ const ivy: Grammar = {
   grow: growVines,
 };
 
-const GRAMMARS: readonly Grammar[] = [ivy, hedgerow, creeper, wisteria, scrollwork];
+const GRAMMARS: readonly Grammar[] = [ivy, hedgerow, creeper, wisteria, scrollwork, meander];
 
 type View = 'short' | 'long' | 'vines';
 type Metrics = { segments: number; growMs: number; inkAt2: number; clearAt12: boolean; coverAt30: number };
