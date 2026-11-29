@@ -1,16 +1,16 @@
 # Voice ink
 
-Hold the button on one Feather to leave a voice note for the other. The Express server transcribes the clip with the configured speech-to-text model and renders a 296×128 monochrome bitmap in JavaScript. Both boards use the same hardware and protocol.
+Hold the button on one Feather to leave a voice note for every board it is paired with. The Express server transcribes the clip with the configured speech-to-text model and renders a 296×128 monochrome bitmap in JavaScript. Every board uses the same hardware and protocol.
 
-After you release the button, the board shows the transcript for confirmation. Press the button once to send the note. Press it twice within half a second to discard the note and restore the previous screen. The server holds the confirmed note for the other board.
+After you release the button, the board shows the transcript for confirmation. Press the button once to send the note. Press it twice within half a second to discard the note and restore the previous screen. The server holds the confirmed note for each of the board's peers.
 
 | When | What appears on the board |
 | --- | --- |
-| Daily wake or power-on | The newest note from the other person, for example `Ben: On my way`. Before the first note, an invitation to hold the button. |
-| Transcribed recording | Your note as the other board will display it, above `(o) SEND` on the left and `(o)(o) CANCEL` on the right. Each `(o)` is one press. The other board sees nothing yet. |
-| Confirmed send | Your own note, exactly as the other board will display it. It stays until the next wake or send. |
+| Daily wake or power-on | The newest note from any peer, for example `Ben: On my way`. Before the first note, an invitation to hold the button that names each peer. |
+| Transcribed recording | Your note as the first peer in your `peers` list will display it, above `(o) SEND` on the left and `(o)(o) CANCEL` on the right. Each `(o)` is one press. No peer sees it yet. |
+| Confirmed send | Your own note, exactly as the first peer in your `peers` list will display it. It stays until the next wake or send. |
 | Cancelled draft | The screen from before the recording. |
-| Failed recording or expired draft | A retry notice. The next daily wake restores the other person's note. |
+| Failed recording or expired draft | A retry notice. The next daily wake restores the newest note from a peer. |
 
 If two notes arrive between wakes, the next wake shows the newer one. The history endpoint retains both.
 
@@ -18,11 +18,11 @@ The renderer tries 20, 16, and 14 px text. If seven lines at 14 px cannot hold t
 
 ## The vines
 
-Each pair starts with a small shoot at iteration 2. After the first note, every complete local day without a note from either person adds one iteration, up to 30. Through iteration 12, the vines frame the text and leave it clear. Then tendrils grow across the words. By about iteration 28, they cover most of the note.
+Each board starts with a small shoot at iteration 2. After the first note, every complete local day without a note between the board and its peers adds one iteration, up to 30. Through iteration 12, the vines frame the text and leave it clear. Then tendrils grow across the words. By about iteration 28, they cover most of the note.
 
 The first note on a local day keeps half the growth above 2, rounded down. After a month of silence, a note brings the vines from 30 to 16. A note the next day brings them to 9. More notes on the same day leave the vines at that day's level. To make a note clear the vines back to 2, set `KEEP` to `0` in `server/src/growth.ts`.
 
-Each board uses its own `timeZone`. A note counts immediately, and a completed silent day shows at the next morning's wake. When the boards count a note on different dates, their iterations can differ. A successful send shows the recipient's view. The board uses its existing firmware to draw each 4,736-byte frame.
+Each board uses its own `timeZone`. A note counts immediately, and a completed silent day shows at the next morning's wake. When the boards count a note on different dates, their iterations can differ. The vine shape depends on the board and its peers, so a hub board and each of its peers grow different vines. A successful send shows the first peer's view. The board uses its existing firmware to draw each 4,736-byte frame.
 
 ## Run the server
 
@@ -35,7 +35,7 @@ cp devices.example.json devices.json
 cp .env.example .env
 ```
 
-In `devices.json`, give each board a different random bearer token. Set the names, pairing, local wake times, and time zones. Put the API key for your `STT_MODEL` in `.env`. Then run `npm start`. Visit `http://localhost:3000/healthz` to check the service. For boards on separate Wi-Fi networks, point both at the same reachable HTTPS origin and terminate TLS in front of Express. Keep the API key on the server.
+In `devices.json`, give each board a different random bearer token. Set the names, peers, local wake times, and time zones. Put the API key for your `STT_MODEL` in `.env`. Then run `npm start`. Visit `http://localhost:3000/healthz` to check the service. For boards on separate Wi-Fi networks, point every board at the same reachable HTTPS origin and terminate TLS in front of Express. Keep the API key on the server.
 
 Run one server process per data directory. It appends notes to `messages.jsonl`. Keep this directory across restarts. The server sends normalized audio to the provider selected by `STT_MODEL` and stores the transcript. Each successful send logs up to the first 40 transcript characters.
 
@@ -60,10 +60,12 @@ The device file has a top-level `devices` array. Each entry has these fields.
 | --- | --- | --- |
 | `id` | `a` | Unique, 1–32 lowercase letters, digits, or hyphens. |
 | `name` | `Ana` | Display prefix, 1–16 characters. |
-| `peer` | `b` | The other board's ID. Its entry points back to this ID. |
+| `peers` | `["b"]` | One or more other board IDs, without repeats. Each listed board lists this ID in its own `peers`. |
 | `token` | Generate per board | At least 16 characters. Send this value in the bearer header. |
 | `wakeAt` | `07:00` | Local 24-hour time in HH:MM format. |
 | `timeZone` | `Europe/London` | IANA time zone for this board's wake. |
+
+A note goes to every board in the sender's `peers`. To add a third board `c` that talks only to `a`, give `c` the value `["a"]` and change `a` to `["b", "c"]`. Board `a` then shows the newest note from `b` or `c`, and each note from `a` reaches both. To let `b` and `c` talk to each other too, list both other boards in every entry. In a `devices.json` written before this change, replace `"peer": "b"` with `"peers": ["b"]`. Existing notes in `messages.jsonl` still load.
 
 ### Preview and simulate
 
@@ -74,7 +76,7 @@ npm run simulate -- --from a --say 'I miss you'
 npm run simulate -- --from b --say 'On my way'
 ```
 
-The simulator synthesizes audio with Cartesia. To supply a microphone capture, replace `--say 'I miss you'` with `--pcm recording.pcm`. Add `--server https://your-host` for a remote server. The simulator confirms each draft immediately. It saves the confirmation screen in `out/<from>-draft.png`, the sender's response in `out/<from>-after-send.png`, and the peer's screen in `out/<peer>.png`. It compares their bytes after each successful send and prints the stored transcript.
+The simulator synthesizes audio with Cartesia. To supply a microphone capture, replace `--say 'I miss you'` with `--pcm recording.pcm`. Add `--server https://your-host` for a remote server. The simulator confirms each draft immediately. It saves the confirmation screen in `out/<from>-draft.png`, the sender's response in `out/<from>-after-send.png`, and each peer's screen in `out/<peer>.png`. It compares the response with the first peer's screen after each successful send and prints the stored transcript.
 
 Run `npm run typecheck` and `npm test` to check the server locally. The adapter tests use a local HTTP server.
 
@@ -197,11 +199,11 @@ All device routes start with `/api/devices/:id` and require `Authorization: Bear
 | Method and path | Request | Response |
 | --- | --- | --- |
 | `GET /screen` | Daily timer wake or power-on | 200 and the latest incoming frame. |
-| `POST /drafts` | Raw signed 16-bit little-endian mono PCM at 16 kHz. Use `application/octet-stream`. Chunked encoding is supported. Limit 512,000 bytes. | 201 and the confirmation frame with `X-Draft-Id`, or a notice frame with `X-Error`. The peer cannot see the draft. |
-| `POST /drafts/:draftId/send` | Button press while a draft shows. No body. | 201 and the sender's frame with `X-Message-Id`. 410 and a notice frame if the board has no draft with that ID. |
+| `POST /drafts` | Raw signed 16-bit little-endian mono PCM at 16 kHz. Use `application/octet-stream`. Chunked encoding is supported. Limit 512,000 bytes. | 201 and the confirmation frame with `X-Draft-Id`, or a notice frame with `X-Error`. No peer can see the draft. |
+| `POST /drafts/:draftId/send` | Button press while a draft shows. No body. | 201 and the sender's frame with `X-Message-Id`. The note goes to every peer. 410 and a notice frame if the board has no draft with that ID. |
 | `DELETE /drafts/:draftId` | Double press while a draft shows | 204. Redraw the screen from before the recording. |
-| `GET /screen.png` | Operator preview | 200 and an `image/png` decoded from the peer note's packed pixels. |
-| `GET /messages` | Debug history | 200 and the last 20 messages in both directions, oldest first. |
+| `GET /screen.png` | Operator preview | 200 and an `image/png` decoded from the same packed pixels as `/screen`. |
+| `GET /messages` | Debug history | 200 and the last 20 messages between this board and its peers, oldest first. Each `to` field lists the recipient IDs. |
 
 The public `GET /healthz` route returns `{"ok":true}`.
 
