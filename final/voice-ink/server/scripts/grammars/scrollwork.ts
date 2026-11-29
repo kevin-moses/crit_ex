@@ -61,6 +61,8 @@ function grow(seed: number): readonly Segment[] {
     // The spine runs anticlockwise on screen, so its inward normal is the tangent turned a quarter left.
     spine.push({ x, y, heading: Math.atan2(x - x0, -(y - y0)), seg: parent, born });
   }
+  const [x0, y0] = SPINE[spine.length * 3], [x1, y1] = SPINE[SPINE.length - 1];
+  add(vines, { kind: 'stem', x0, y0, x1, y1, parent, born: frameBorn(0.15), maxWidth: 3, over: false });
 
   let flip = 1;
   for (let s = 6 + Math.floor(random() * 3); s < spine.length; s += 6 + Math.floor(random() * 3)) {
