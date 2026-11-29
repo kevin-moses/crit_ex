@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { normalizePcm } from './audio.ts';
 import type { DeviceDirectory } from './devices.ts';
+import { MIN_UPLOAD_BYTES } from './domain.ts';
 import type { Card, Device, Growth, Message, SendError } from './domain.ts';
 import { pairSeed, vineIteration } from './growth.ts';
 import type { MessageLog } from './message-log.ts';
@@ -31,7 +32,7 @@ export class VoiceRelay {
   }
 
   async send(from: Device, pcm: Uint8Array): Promise<Message> {
-    if (pcm.byteLength < 9600) throw new RelayError('too_short');
+    if (pcm.byteLength < MIN_UPLOAD_BYTES) throw new RelayError('too_short');
     const { log, stt, newId = randomUUID } = this.#deps;
     let transcript: string;
     try {
