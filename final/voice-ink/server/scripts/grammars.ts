@@ -365,7 +365,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'n') { const v = DATA.views.map(v => v.id); state.view = v[(v.indexOf(state.view) + 1) % v.length]; render(); }
   else if (e.key === 'ArrowLeft' && e.target !== $('iteration')) setIteration(state.iteration - STEP);
   else if (e.key === 'ArrowRight' && e.target !== $('iteration')) setIteration(state.iteration + STEP);
-  else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); }
+  else if (e.key === ' ' && e.target !== $('play')) { e.preventDefault(); togglePlay(); }
 });
 render();
 </script>
