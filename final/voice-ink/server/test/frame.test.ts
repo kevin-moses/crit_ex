@@ -4,7 +4,8 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PANEL } from '../src/domain.ts';
 import { inkAt } from './pixels.ts';
 import { previewCards } from '../scripts/preview.ts';
-import { bitsToPng, layoutCard, packMono, renderFrame } from '../src/render/frame.ts';
+import { bitsToPng, FONT, layoutCard, packMono, renderFrame } from '../src/render/frame.ts';
+import { DRAFT_FOOTER } from '../src/screen.ts';
 
 const cards = previewCards();
 const ctx = createCanvas(296, 128).getContext('2d');
@@ -40,6 +41,36 @@ for (const [name, fit, size, count] of cases) {
     }
   });
 }
+
+test('a draft keeps the whole confirmation hint on one line below the note', () => {
+  ctx.font = `14px ${FONT}`;
+  assert.ok(ctx.measureText(DRAFT_FOOTER).width <= 284);
+  for (const [name, fit, size, count] of [['draft', 'text', 20, 2], ['draft-ramble', 'cut', 14, 6]] as const) {
+    const card = cards.get(name)!;
+    const layout = layoutCard(ctx, card.text, 98);
+    assert.deepEqual([layout.fit, layout.size, layout.lines.length], [fit, size, count], name);
+    const bits = renderFrame({ ...card, growth: { ...card.growth, iteration: 0 } });
+    const hint = createCanvas(296, 128).getContext('2d');
+    hint.fillStyle = '#fff';
+    hint.fillRect(0, 0, 296, 128);
+    hint.font = `14px ${FONT}`;
+    hint.fillStyle = '#000';
+    hint.textBaseline = 'top';
+    hint.fillText(DRAFT_FOOTER, 6 + Math.floor((284 - Math.ceil(hint.measureText(DRAFT_FOOTER).width)) / 2), 106);
+    const expected = packMono(hint.getImageData(0, 0, 296, 128).data, 296, 128);
+    for (let y = 104; y < 122; y++) {
+      for (let x = 0; x < 296; x++) assert.equal(inkAt(bits, x, y), inkAt(expected, x, y), `${name} hint at ${x},${y}`);
+    }
+    const inkRows = (from: number, to: number) => {
+      let rows = 0;
+      for (let y = from; y < to; y++) if (Array.from({ length: 296 }, (_, x) => inkAt(bits, x, y)).some(Boolean)) rows++;
+      return rows;
+    };
+    assert.ok(inkRows(106, 122) >= 6, `${name} footer`);
+    assert.equal(inkRows(122, 128), 0, name);
+    assert.equal(inkRows(0, 6), 0, name);
+  }
+});
 
 test('PNG pixels match the bytes on the wire', async () => {
   const bits = renderFrame(cards.get('miss')!);

@@ -24,7 +24,9 @@ export type Message = {
   readonly text: string;
 };
 
-export type Growth = { readonly seed: number; readonly iteration: number };
-export type Card = { readonly text: string; readonly growth: Growth };
+export type Draft = Omit<Message, 'sentAt'> & { readonly recordedAt: string };
 
-export type SendError = 'too_short' | 'no_speech' | 'stt_failed';
+export type Growth = { readonly seed: number; readonly iteration: number };
+export type Card = { readonly text: string; readonly growth: Growth; readonly footer?: string };
+
+export type SendError = 'too_short' | 'no_speech' | 'stt_failed' | 'draft_expired';

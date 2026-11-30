@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { normalizePcm } from './audio.ts';
 import type { DeviceDirectory } from './devices.ts';
 import { MIN_UPLOAD_BYTES } from './domain.ts';
-import type { Card, Device, Growth, Message, SendError } from './domain.ts';
+import type { Card, Device, DeviceId, Draft, Growth, Message, SendError } from './domain.ts';
 import { pairSeed, vineIteration } from './growth.ts';
 import type { MessageLog } from './message-log.ts';
 import { idleCard, noteCard } from './screen.ts';
@@ -31,9 +31,12 @@ export class VoiceRelay {
     return this.#deps.now?.() ?? new Date();
   }
 
-  async send(from: Device, pcm: Uint8Array): Promise<Message> {
+  // A board holds at most one draft. A new recording replaces it, and a restart drops it.
+  readonly #drafts = new Map<DeviceId, Draft>();
+
+  async draft(from: Device, pcm: Uint8Array): Promise<Draft> {
     if (pcm.byteLength < MIN_UPLOAD_BYTES) throw new RelayError('too_short');
-    const { log, stt, newId = randomUUID } = this.#deps;
+    const { stt, newId = randomUUID } = this.#deps;
     let transcript: string;
     try {
       transcript = await stt.transcribe(normalizePcm(pcm));
@@ -42,11 +45,24 @@ export class VoiceRelay {
     }
     const text = transcript.replace(/\s+/g, ' ').trim();
     if (!text) throw new RelayError('no_speech');
-    const id = newId();
-    const message = { id, from: from.id, to: from.peer, sentAt: this.#now().toISOString(), text };
-    log.add(message);
-    console.info(`${from.id} -> ${from.peer} ${JSON.stringify(text.slice(0, 40))}`);
+    const draft = { id: newId(), from: from.id, to: from.peer, recordedAt: this.#now().toISOString(), text };
+    this.#drafts.set(from.id, draft);
+    console.info(`${from.id} draft ${JSON.stringify(text.slice(0, 40))}`);
+    return draft;
+  }
+
+  send(from: Device, draftId: string): Message {
+    const draft = this.#drafts.get(from.id);
+    if (draft?.id !== draftId) throw new RelayError('draft_expired');
+    this.#drafts.delete(from.id);
+    const message = { id: draft.id, from: draft.from, to: draft.to, sentAt: this.#now().toISOString(), text: draft.text };
+    this.#deps.log.add(message);
+    console.info(`${from.id} -> ${from.peer} ${JSON.stringify(draft.text.slice(0, 40))}`);
     return message;
+  }
+
+  cancel(from: Device, draftId: string): void {
+    if (this.#drafts.get(from.id)?.id === draftId) this.#drafts.delete(from.id);
   }
 
   growth(viewer: Device): Growth {

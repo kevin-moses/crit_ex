@@ -4,11 +4,11 @@ import { MAX_UPLOAD_BYTES, type Card, type Device } from './domain.ts';
 import { bitsToPng, renderFrame } from './render/frame.ts';
 import { RelayError, type VoiceRelay } from './relay.ts';
 import { secondsUntilWake, WAKE_GRACE_S } from './schedule.ts';
-import { noteCard, noticeCard } from './screen.ts';
+import { draftCard, noteCard, noticeCard } from './screen.ts';
 
 const STATUS = {
   unknown_device: 404, bad_token: 401, unsupported_media_type: 415, too_large: 413,
-  too_short: 422, no_speech: 422, stt_failed: 502, internal: 500,
+  too_short: 422, no_speech: 422, stt_failed: 502, draft_expired: 410, internal: 500,
 } as const;
 
 type Dependencies = { devices: DeviceDirectory; relay: VoiceRelay; now: () => Date };
@@ -28,7 +28,7 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     next();
   });
 
-  function frame(res: Response, device: Device, card: Card, status: number, route: 'screen' | 'messages') {
+  function frame(res: Response, device: Device, card: Card, status: number, route: 'screen' | 'draft' | 'send') {
     const bits = renderFrame(card);
     const grace = route === 'screen' ? WAKE_GRACE_S : 0;
     const sleep = secondsUntilWake(now(), device.wakeAt, device.timeZone, grace);
@@ -45,23 +45,40 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     res.type('image/png').send(bitsToPng(bits));
   });
   app.get(base + '/messages', (_req, res) => { res.json(relay.conversation(res.locals.device, 20)); });
+  function notice(res: Response, device: Device, error: unknown, route: 'draft' | 'send') {
+    if (!(error instanceof RelayError)) throw error;
+    if (error.cause) console.error(error.cause);
+    res.set('X-Error', error.code);
+    frame(res, device, noticeCard(error.code, relay.growth(device)), STATUS[error.code], route);
+  }
   const audio = express.raw({ type: 'application/octet-stream', limit: MAX_UPLOAD_BYTES });
-  app.post(base + '/messages', audio, async (req, res) => {
+  app.post(base + '/drafts', audio, async (req, res) => {
     if (!Buffer.isBuffer(req.body)) {
       res.status(STATUS.unsupported_media_type).json({ error: 'unsupported_media_type' });
       return;
     }
     const device: Device = res.locals.device;
     try {
-      const message = await relay.send(device, req.body);
-      res.set('X-Message-Id', message.id);
-      frame(res, device, noteCard(device, message, relay.growth(devices.get(device.peer)!)), 201, 'messages');
+      const draft = await relay.draft(device, req.body);
+      res.set('X-Draft-Id', draft.id);
+      frame(res, device, draftCard(device, draft, relay.growth(devices.get(device.peer)!)), 201, 'draft');
     } catch (error) {
-      if (!(error instanceof RelayError)) throw error;
-      if (error.cause) console.error(error.cause);
-      res.set('X-Error', error.code);
-      frame(res, device, noticeCard(error.code, relay.growth(device)), STATUS[error.code], 'messages');
+      notice(res, device, error, 'draft');
     }
+  });
+  app.post(base + '/drafts/:draftId/send', (req, res) => {
+    const device: Device = res.locals.device;
+    try {
+      const message = relay.send(device, String(req.params.draftId));
+      res.set('X-Message-Id', message.id);
+      frame(res, device, noteCard(device, message, relay.growth(devices.get(device.peer)!)), 201, 'send');
+    } catch (error) {
+      notice(res, device, error, 'send');
+    }
+  });
+  app.delete(base + '/drafts/:draftId', (req, res) => {
+    relay.cancel(res.locals.device, String(req.params.draftId));
+    res.status(204).end();
   });
 
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
