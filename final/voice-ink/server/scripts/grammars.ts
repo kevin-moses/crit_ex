@@ -18,15 +18,25 @@ const ivy: Grammar = {
   id: 'ivy',
   name: 'Ivy (current)',
   look: 'Two shoots trace a rounded frame, then ivy tendrils wander in toward the middle.',
-  rules: [
-    'Frame → Shoot(clockwise) Shoot(counterclockwise), from the bottom right of a rounded rectangle',
-    'Shoot → Stem Bud? Spur? Shoot        a stem every 3 px, a bud every 5 to 10 px, a spur every 14 to 26 px',
-    'Spur → Stem{2..4} Bud Blossom?       blossom with p = 0.45',
-    'After iteration 12: Anchor → IvyLeaf with p = 0.5',
-    'After iteration 12: every 3rd to 6th Anchor → Tendril',
-    'Tendril → Stem IvyLeaf? Fork? Tendril, pulled toward the centre',
-    'Fork → Tendril(order + 1) with p = 0.45, order ≤ 2',
-  ],
+  definition: {
+    kind: 'parametric grammar',
+    lines: [
+      'Mirrors src/render/vines.ts growVines, the shipped renderer. Not an L-system.',
+      'axiom: Frame',
+      'Frame → Shoot(+1) Shoot(−1)     two halves of a rounded-rectangle path inset 10 px from the panel edge with corner radius 9',
+      'Shoot(d) → Stem Bud? Spur? Shoot     a stem every 3 px with a wavy offset 1.6 sin(s / 6.5 + φ1) + 0.6 sin(s / 15 + φ2)',
+      '  Stem: 3 px wide. Bud: every 5 to 10 px, alternating sides. Spur: first at 12 to 22 px, then every 14 to 26 px',
+      'Spur → Stem{2..4} Bud Blossom?     stems of 2.6 px, leaning ±(0.5 to 0.85) rad and the lean shrinks by 35% each stem. Blossom with p = 0.45',
+      'Anchor → IvyLeaf     each Stem on the frame is an Anchor, with p = 0.5. After iteration 12',
+      'Anchor → Tendril     the 3rd to 6th Anchor onward, starting at a random offset of 0 to 2. After iteration 12',
+      'Tendril(order) → Stem IvyLeaf? Fork? Tendril     3 px steps, length 70 to 160 px at order 0',
+      '  heading changes by wobble · sin(step / 3.2 + φ) / 2 ± 0.125 rad, plus 3.5% of the angle to the panel centre',
+      '  IvyLeaf: from step 2, then every 2 to 3 steps, alternating sides at 1.2 rad',
+      '  Fork: from step 4 to 8, then every 5 to 11 steps, with p = 0.45 → Tendril(order + 1), turned ±(0.7 to 1.2) rad, 55% of the remaining length',
+      '  order ≤ 2. A tendril ends at the panel edge',
+      'IvyLeaf → heart | diamond | oval     chosen uniformly',
+    ],
+  },
   grow: growVines,
 };
 
@@ -186,7 +196,7 @@ type PageData = {
   generatedAt: string;
   iterations: number[];
   views: typeof VIEWS;
-  grammars: (Omit<Grammar, 'grow'> & { metrics: Metrics; misses: ReturnType<typeof misses>; frames: Record<View, string[]> })[];
+  grammars: (Omit<Grammar, 'grow'> & { rules: string[]; metrics: Metrics; misses: ReturnType<typeof misses>; frames: Record<View, string[]> })[];
 };
 
 function page(data: PageData, step: number): string {
@@ -403,7 +413,7 @@ const build = (step: number) => {
     iterations,
     views: VIEWS,
     grammars: GRAMMARS.map(({ grow, ...g }, i) => ({
-      ...g, metrics: metrics[i], misses: misses(metrics[i]), frames: framesFor({ ...g, grow }, texts, iterations),
+      ...g, rules: [`type: ${g.definition.kind}`, ...g.definition.lines], metrics: metrics[i], misses: misses(metrics[i]), frames: framesFor({ ...g, grow }, texts, iterations),
     })),
   };
   return page(data, step);

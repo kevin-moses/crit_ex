@@ -71,13 +71,20 @@ export const wisteria: Grammar = {
   id: 'wisteria',
   name: 'Wisteria',
   look: 'A twisted rail along the top drops chains of flowers that lengthen into a curtain.',
-  rules: [
-    'Top → Rail(top left to middle) Rail(top right to middle), two strands twisted together',
-    'Rail → Stem Raceme? Rail             a raceme every 5 to 8 px',
-    'Side → Rail down each side to mid-height, with an Oval leaf every 6 px',
-    'Raceme → Stem(3 px down, swaying) Flower? Raceme | Bud',
-    'Flower → Blossom | Oval, alternating left and right',
-    'A raceme hangs 8 to 16 px through iteration 12, then lengthens to 85 to 110 px',
-  ],
+  definition: {
+    kind: 'parametric grammar',
+    lines: [
+      'axiom: Top',
+      'Top → Rail(left, corner 9, to 147) Rail(right, corner 286, to 148)     each Rail also gets a Side',
+      'Rail(corner, to) → two strands of Stem, 3 px apart in x, y = 10 ± 1.5 sin(x / 7 + φ), strand A 3 wide and strand B 2 wide',
+      '  strand A: after each Stem, a Raceme at the first 3 to 8 px, then every 5 to 8 px',
+      'Side(corner) → Stem(3 px down, x jittered ±1) repeated until y = 64; an oval leaf every 2nd stem, 3 px toward the middle',
+      'Raceme(x, y) → Stem(3 px down, x = x0 + 1.2 sin(k / 2.5 + ψ)) Flower? Raceme | Bud',
+      '  length L: 85 to 110 px. The first 8 to 16 px belong to the frame and the rest to the cover. Stops at y = 118',
+      '  Flower on every 2nd stem: side alternates, 3 px off the stem. Blossom on every 4th stem, oval on the others',
+      'Bud → bud glyph 2 px below the last stem',
+      'parameters: φ ∈ [0, 2π) per seed, ψ ∈ [0, 2π) per raceme, L and the frame length per raceme, starting side ±1',
+    ],
+  },
   grow,
 };

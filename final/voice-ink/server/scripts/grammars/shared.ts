@@ -2,11 +2,15 @@ import type { Segment } from '../../src/render/vines.ts';
 
 export type Glyph = Extract<Segment, { kind: 'leaf' }>['glyph'];
 
+// `lines` is the full written definition. An 'L-system' is expanded by lsystem.ts from the same data the page prints.
+// A 'parametric grammar' is hand-written generator code, so its lines are documentation and the code is the source.
+export type Definition = { readonly kind: 'L-system' | 'parametric grammar' | 'space colonization'; readonly lines: readonly string[] };
+
 export type Grammar = {
   readonly id: string;
   readonly name: string;
   readonly look: string;
-  readonly rules: readonly string[];
+  readonly definition: Definition;
   readonly grow: (seed: number) => readonly Segment[];
 };
 

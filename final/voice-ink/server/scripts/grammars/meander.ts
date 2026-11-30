@@ -61,12 +61,19 @@ export const meander: Grammar = {
   id: 'meander',
   name: 'Meander',
   look: 'Quarter-circle arcs on a hidden grid join into winding vines that grow in from the edges.',
-  rules: [
-    `Panel → a grid of ${T} px tiles`,
-    'Tile → Arc(top, left) Arc(bottom, right) | Arc(top, right) Arc(bottom, left)     p = 1/2 each',
-    `Arc → Stem Stem Stem Leaf?           a leaf at the middle of the arc with p = ${LEAF_P}`,
-    'Arcs that meet at a tile edge join into one vine',
-    'The two outer rings of tiles grow through iteration 12, then the rings grow inward',
-  ],
+  definition: {
+    kind: 'parametric grammar',
+    lines: [
+      'axiom: Panel',
+      'Panel → Tile for every cell of a 6 px grid that fits the 283 × 115 box, centred',
+      'Tile → Arc(top, left) Arc(bottom, right)     p = 1/2',
+      'Tile → Arc(top, right) Arc(bottom, left)     p = 1/2',
+      'Arc(p, q) → Stem Stem Stem, a quarter circle of radius 3 about the tile corner between p and q, in three 30° steps',
+      'Arc(p, q) → Arc leaf: at the middle of the arc, 1 px inside, with p = 0.3. An oval in the frame and a random ivy leaf in the cover',
+      'join: an Arc that starts where an earlier Arc ended continues that vine. If only its far end is taken, it is traced in reverse',
+      'order: tiles go ring by ring from the edge inward, each ring clockwise from the bottom middle',
+      'frame: rings 0 and 1, through iteration 12. cover: ring 2 inward, after it',
+    ],
+  },
   grow,
 };

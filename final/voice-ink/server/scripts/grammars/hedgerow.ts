@@ -1,24 +1,33 @@
 import type { Segment } from '../../src/render/vines.ts';
+import { describe, expand as rewrite, type LSystem } from './lsystem.ts';
 import { add, coverBorn, frameBorn, type Grammar, inside, IVY, leafAfter, rng } from './shared.ts';
 
-const PRODUCTIONS = ['F[+X]F[-X]+X', 'F[-X]F[+X]-X', 'F[+X][-X]FX'];
+// The hedgerow L-system. Each sprig rewrites the axiom GENERATIONS times, and the sprig's own random numbers pick
+// among the three X productions. ANGLE is the nominal turn. Each sprig draws its own turn from ANGLE ± ANGLE_SPREAD.
+export const HEDGEROW: LSystem = {
+  variables: ['X', 'F'],
+  constants: ['+', '-', '[', ']'],
+  axiom: 'X',
+  productions: [
+    { from: 'X', to: 'F[+X]F[-X]+X', p: 1 / 3 },
+    { from: 'X', to: 'F[-X]F[+X]-X', p: 1 / 3 },
+    { from: 'X', to: 'F[+X][-X]FX', p: 1 / 3 },
+    { from: 'F', to: 'FF' },
+  ],
+  angle: 22,
+};
+const ANGLE_SPREAD = 4;
 const GENERATIONS = 4;
 const STEP = 1.8;
 const FRAME_REACH = 22;
 
-function expand(random: () => number): string {
-  let s = 'X';
-  for (let g = 0; g < GENERATIONS; g++) {
-    s = [...s].map(c => c === 'X' ? PRODUCTIONS[Math.floor(random() * 3)] : c === 'F' ? 'FF' : c).join('');
-  }
-  return s;
-}
+const expand = (random: () => number): string => rewrite(HEDGEROW, GENERATIONS, random);
 
 type Turtle = { x: number; y: number; heading: number; parent: number; d: number };
 
 function sprig(random: () => number, vines: Segment[], root: Turtle): void {
   const program = expand(random);
-  const delta = (18 + random() * 8) * Math.PI / 180;
+  const delta = (HEDGEROW.angle - ANGLE_SPREAD + random() * 2 * ANGLE_SPREAD) * Math.PI / 180;
   const start = random() * 0.35;
   const first = vines.length;
   const distance: number[] = [];
@@ -108,14 +117,17 @@ export const hedgerow: Grammar = {
   id: 'hedgerow',
   name: 'Hedgerow',
   look: 'Branching sprigs rise from the bottom edge and hang from the top edge like a hedge.',
-  rules: [
-    'Edge → Runner(bottom, left to right) Runner(top, right to left)',
-    'Runner → Stem Bud? Sprig? Runner     a sprig every 14 to 20 px',
-    'Sprig → X rewritten 4 times, upright on the bottom runner and hanging from the top runner',
-    'X → F[+X]F[-X]+X | F[-X]F[+X]-X | F[+X][-X]FX     p = 1/3 each',
-    'F → FF',
-    'Terminal X → Bud through iteration 12, IvyLeaf after',
-    '+ and - turn 22° ± 4°',
-  ],
+  definition: {
+    kind: 'L-system',
+    lines: [
+      ...describe(HEDGEROW, GENERATIONS),
+      'turtle: F draws a 1.8 px stem, + turns anticlockwise, - turns clockwise, [ pushes and ] pops the pose',
+      'angle spread: each sprig draws its turn from 22° ± 4°, uniformly',
+      'X at the end of a branch: a bud if the branch is within 22 px of its root, otherwise a random ivy leaf (heart, diamond or oval), 2 px ahead of the tip',
+      'start: a sprig every 14 to 20 px along each runner, upright from the bottom runner and hanging from the top',
+      'clipping: a stem that would leave the panel drops the rest of its branch',
+      'runners: not part of the L-system. Two 3 px-stepped sine strands along the bottom and top edges',
+    ],
+  },
   grow,
 };
