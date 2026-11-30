@@ -228,7 +228,7 @@ Each successful check prints a line such as `b screen sleep 52000s` in the serve
 
 The board reads the battery voltage from the Feather's MAX17048 or LC709203F gauge before Wi-Fi starts. Below 3.6 V, it draws a black `charge me!` sign in the bottom-right corner of the note. If the server is unreachable, the board still adds the sign to the last note it drew. After charging, the sign clears at the next check. To see the sign without draining the battery, set `CHARGE_BELOW_VOLTS` in `receiver.ino` to `5.0`, upload, and wait for one check.
 
-The sign can cover the end of a seven-line note while the battery is low.
+When a note wraps to six or seven lines, the low-battery sign can hide the end of the last line. Depending on word length, even a note of about 30 words can wrap to six lines.
 
 The receiver ignores `X-Sleep-Seconds`.
 
