@@ -192,6 +192,46 @@ At startup, the board fetches `/screen` and draws it. If the server is unreachab
 
 If a request fails, the LED blinks red three times. A failed send keeps the draft, so press once to retry. The server keeps one draft per board in memory. A new recording replaces it, and a server restart discards it. The breadboard sketch stays awake and ignores `X-Sleep-Seconds`.
 
+## Receive on a battery Feather
+
+The `firmware/receiver` sketch runs on an Adafruit ESP32-S2 Feather with a LiPo battery and the Waveshare 2.9-inch V2 panel. The board only receives notes. It wakes on a timer, fetches `/screen`, and refreshes the panel when the picture changed. Between checks, it sleeps with Wi-Fi off. Give the board an entry in `devices.json` like any other board.
+
+| Panel pin | Feather ESP32-S2 connection |
+| --- | --- |
+| VCC and GND | 3V and GND |
+| DIN and CLK | MO and SCK |
+| CS and DC | 10 and 9 |
+| RST and BUSY | 6 and 5 |
+
+Plug the battery into the Feather's JST connector. USB-C charges it.
+
+Install the esp32 core as described in [Flash the board](#flash-the-board). Install **GxEPD2**, **Adafruit GFX Library**, and **Adafruit LC709203F** with the Arduino Library Manager. From the repository root, create the board settings.
+
+```sh
+SKETCH=final/voice-ink/firmware/receiver
+cp -n "$SKETCH/secrets.example.h" "$SKETCH/secrets.h"
+```
+
+In `secrets.h`, set the Wi-Fi name and password, the server URL, and this board's `id` and `token`, as for the breadboard. `CHECK_EVERY_SECONDS` sets how long the board sleeps between checks. It defaults to 12 hours. For a demo, set it to `30` and upload again. After a failed check, the board retries within an hour.
+
+The board turns off its USB port while it sleeps. To upload, hold **Boot**, press **Reset**, and release **Boot**. Then run these commands. Press **Reset** when the upload finishes.
+
+```sh
+arduino-cli board list
+PORT=/dev/ttyACM0
+arduino-cli compile --upload -p "$PORT" --fqbn esp32:esp32:adafruit_feather_esp32s2 "$SKETCH"
+```
+
+Before you hand the board over, send it one note from a peer. The board's first screen is then that note, not the invitation to hold a button. For example, for receiver `b`, run `npm run simulate -- --from a --say 'Hello from Ana'` in the server folder. The simulator needs `CARTESIA_API_KEY`. Press **Reset** on the receiver to check immediately.
+
+Each successful check prints a line such as `b screen sleep 52000s` in the server terminal. If no line appears, check `WIFI_SSID`, `WIFI_PASSWORD`, `SERVER_URL`, `DEVICE_ID`, and `DEVICE_TOKEN` in `secrets.h`. A serial monitor also shows the battery voltage, the HTTP status, and the sleep time for each check. The USB port drops during sleep, so the monitor can miss the lines right after a wake.
+
+The board reads the battery voltage from the Feather's MAX17048 or LC709203F gauge before Wi-Fi starts. Below 3.6 V, it draws a black `charge me!` sign in the bottom-right corner of the note. If the server is unreachable, the board still adds the sign to the last note it drew. After charging, the sign clears at the next check. To see the sign without draining the battery, set `CHARGE_BELOW_VOLTS` in `receiver.ino` to `5.0`, upload, and wait for one check.
+
+When a note wraps to six or seven lines, the low-battery sign can hide the end of the last line. Depending on word length, even a note of about 30 words can wrap to six lines.
+
+The receiver ignores `X-Sleep-Seconds`.
+
 ## Device protocol
 
 All device routes start with `/api/devices/:id` and require `Authorization: Bearer <token>` for that ID. A frame body uses `application/octet-stream`. Every frame response includes `X-Sleep-Seconds`, a positive number of seconds until this board's next local wake.
