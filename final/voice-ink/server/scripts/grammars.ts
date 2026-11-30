@@ -2,7 +2,7 @@ import { deepStrictEqual } from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { FRAME_BYTES, PANEL, type Card, type DeviceId } from '../src/domain.ts';
-import { FULL, pairSeed } from '../src/growth.ts';
+import { circleSeed, FULL } from '../src/growth.ts';
 import { bitsToPng, FONT, layoutCard, renderFrame, type TextSize } from '../src/render/frame.ts';
 import { drawVines, growVines, type Rect, type Segment } from '../src/render/vines.ts';
 import { inkAt } from '../test/pixels.ts';
@@ -49,7 +49,7 @@ type Text = { bits: Uint8Array; keepOut: Rect[] };
 
 const PAD = 6;
 const LINE_HEIGHT: Record<TextSize, number> = { 20: 24, 16: 19, 14: 16 };
-const PAIR = pairSeed('a' as DeviceId, 'b' as DeviceId);
+const PAIR = circleSeed(['a', 'b'] as DeviceId[]);
 const SEEDS = [1, 2, PAIR];
 const ITERATIONS = Array.from({ length: FULL - 1 }, (_, i) => i + 2);
 const VIEWS: { id: View; label: string }[] = [
