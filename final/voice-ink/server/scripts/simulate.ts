@@ -20,6 +20,8 @@ async function synthesize(transcript: string): Promise<Buffer> {
       output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: PCM_SAMPLE_RATE },
     }),
     signal: AbortSignal.timeout(30_000),
+  }).catch(error => {
+    throw new Error(`Cannot reach Cartesia TTS (${error.cause?.code ?? error.message})`);
   });
   if (!response.ok) throw new Error(`Cartesia TTS ${response.status}: ${(await response.text()).slice(0, 200)}`);
   return Buffer.from(await response.arrayBuffer());
@@ -38,33 +40,49 @@ async function saveFrame(res: Response, file: string): Promise<Buffer> {
 async function simulate() {
   const { values: { from, say, pcm, server } } = parseArgs({ options: {
     from: { type: 'string' }, say: { type: 'string' }, pcm: { type: 'string' },
-    server: { type: 'string', default: 'http://localhost:3000' },
+    server: { type: 'string', default: `http://localhost:${process.env.PORT ?? 3000}` },
   } });
   if (!from || Boolean(say) === Boolean(pcm)) {
-    throw new Error('Usage: npm run simulate -- --from ID (--say "text" | --pcm file.pcm) [--server URL]');
+    throw new Error('Usage: npm run simulate -- --from ID_OR_NAME (--say "text" | --pcm file.pcm) [--server URL]');
   }
   const config = JSON.parse(readFileSync(process.env.DEVICES_FILE ?? 'devices.json', 'utf8'));
-  const device = DeviceDirectory.parse(config).get(from);
-  if (!device) throw new Error(`Unknown --from board ${from}`);
+  const directory = DeviceDirectory.parse(config);
+  const byId = directory.get(from);
+  const matches = directory.all().filter(d => d.name.toLowerCase() === from.toLowerCase());
+  if (!byId && matches.length > 1) throw new Error(`Multiple boards named ${from}. Use a board ID.`);
+  const device = byId ?? matches[0];
+  if (!device) throw new Error(`Unknown board ${from}. Choose from ${directory.all().map(d => `${d.id} (${d.name})`).join(', ')}`);
   const credentials = new Map<string, string>(config.devices.map((row: { id: string; token: string }) => [row.id, row.token]));
-  function request(id: string, path: string, body?: Buffer<ArrayBuffer>) {
+  function request(id: string, path: string, method = 'GET', body?: Buffer<ArrayBuffer>) {
     return fetch(new URL(`/api/devices/${id}/${path}`, server), {
       headers: { Authorization: `Bearer ${credentials.get(id)}`, ...(body ? { 'Content-Type': 'application/octet-stream' } : {}) },
-      method: body ? 'POST' : 'GET', body, signal: AbortSignal.timeout(45_000),
+      method, body, signal: AbortSignal.timeout(45_000),
     });
   }
+  function report(step: string, res: Response) {
+    console.info(`${step} HTTP ${res.status}   X-Error ${res.headers.get('X-Error') ?? '-'}   X-Sleep-Seconds ${res.headers.get('X-Sleep-Seconds') ?? '-'}`);
+  }
 
+  const healthUrl = new URL('/healthz', server);
+  const health = await fetch(healthUrl, { signal: AbortSignal.timeout(5000) }).catch(error => {
+    throw new Error(`Cannot reach Voice Ink at ${healthUrl.origin} (${error.cause?.code ?? error.message}). Start it with npm start or pass --server URL.`);
+  });
+  if (!health.ok) throw new Error(`Voice Ink health check returned HTTP ${health.status} at ${healthUrl}`);
   const audio = pcm ? readFileSync(pcm) : await synthesize(say!);
   mkdirSync('out', { recursive: true });
-  const sent = await request(from, 'messages', Buffer.from(audio));
-  console.info(`HTTP ${sent.status}   X-Error ${sent.headers.get('X-Error') ?? '-'}   X-Sleep-Seconds ${sent.headers.get('X-Sleep-Seconds') ?? '-'}`);
-  const sentBits = await saveFrame(sent, `out/${from}-after-send.png`);
+  const draft = await request(device.id, 'drafts', 'POST', Buffer.from(audio));
+  report('draft', draft);
+  await saveFrame(draft, `out/${device.id}-draft.png`);
+  if (draft.status !== 201) throw new Error('Recording failed. The draft image contains the panel notice.');
+  const sent = await request(device.id, `drafts/${draft.headers.get('X-Draft-Id')}/send`, 'POST');
+  report('send', sent);
+  const sentBits = await saveFrame(sent, `out/${device.id}-after-send.png`);
   const peer = await request(device.peer, 'screen');
   if (!peer.ok) throw new Error(`Peer screen returned HTTP ${peer.status}`);
   const peerBits = await saveFrame(peer, `out/${device.peer}.png`);
   if (sent.status !== 201) throw new Error('Send failed. The after-send image contains the panel notice.');
   assert.deepEqual(sentBits, peerBits, 'The peer screen differs from the send reply');
-  const history = await request(from, 'messages');
+  const history = await request(device.id, 'messages');
   if (!history.ok) throw new Error(`Message history returned HTTP ${history.status}`);
   const notes: Message[] = await history.json();
   const note = notes.find(m => m.id === sent.headers.get('X-Message-Id'));

@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Card, DeviceId } from '../src/domain.ts';
 import { pairSeed } from '../src/growth.ts';
 import { bitsToPng, renderFrame } from '../src/render/frame.ts';
+import { DRAFT_FOOTER } from '../src/screen.ts';
 
 const examples: [string, string][] = [
   ['idle', 'Hold the button to talk to Ben.'],
@@ -19,9 +20,17 @@ const examples: [string, string][] = [
   ['error', "Didn't catch that. Hold to retry."],
 ];
 
+const drafts: [string, string][] = [
+  ['draft', 'Moose: On my way, ten minutes'],
+  ['draft-ramble', examples.find(([name]) => name === 'ramble')![1]],
+];
+
 export function previewCards(): Map<string, Card> {
   const growth = { seed: pairSeed('a' as DeviceId, 'b' as DeviceId), iteration: 12 };
-  return new Map(examples.map(([name, text]) => [name, { text, growth }]));
+  return new Map([
+    ...examples.map(([name, text]): [string, Card] => [name, { text, growth }]),
+    ...drafts.map(([name, text]): [string, Card] => [name, { text, growth, footer: DRAFT_FOOTER }]),
+  ]);
 }
 
 if (import.meta.main) {

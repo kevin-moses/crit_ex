@@ -24,6 +24,7 @@ test('two boards read their peer’s newest note across sends, errors and restar
   let time = '2026-11-24T18:12:00Z';
   const open = () => new VoiceRelay({ devices, log: MessageLog.open(path), now: () => new Date(time), stt });
   const relay = open();
+  const deliver = async (r: VoiceRelay, from: typeof a, audio: Uint8Array) => r.send(from, (await r.draft(from, audio)).id);
   const growth = relay.screen(a).growth;
   assert.equal(growth.iteration, 2);
   assert.deepEqual(relay.screen(b).growth, growth);
@@ -31,25 +32,25 @@ test('two boards read their peer’s newest note across sends, errors and restar
   for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(i % 4 ? -1000 : 1000, i);
   assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben.');
   assert.equal(relay.screen(b).text, 'Hold the button to talk to Ana.');
-  await assert.rejects(relay.send(a, pcm.subarray(1)), { code: 'too_short' });
+  await assert.rejects(relay.draft(a, pcm.subarray(1)), { code: 'too_short' });
   assert.equal(calls.length, 0);
   reply = '  can you\n grab oat milk ';
-  const milk = await relay.send(a, pcm);
+  const milk = await deliver(relay, a, pcm);
   assert.ok(Buffer.from(calls[0]).readInt16LE(0) > 29000);
   assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben.');
   assert.deepEqual(relay.screen(b), { text: 'Ana: can you grab oat milk', growth });
   reply = 'on my way';
-  const onWay = await relay.send(b, pcm);
+  const onWay = await deliver(relay, b, pcm);
   assert.equal(relay.screen(a).text, 'Ben: on my way');
   assert.equal(relay.screen(b).text, 'Ana: can you grab oat milk');
   reply = 'and bread';
-  const bread = await relay.send(a, pcm);
+  const bread = await deliver(relay, a, pcm);
   assert.equal(relay.screen(a).text, 'Ben: on my way');
   assert.equal(relay.screen(b).text, 'Ana: and bread');
   reply = ' \t ';
-  await assert.rejects(relay.send(a, pcm), { code: 'no_speech' });
+  await assert.rejects(relay.draft(a, pcm), { code: 'no_speech' });
   reply = new Error('provider offline');
-  await assert.rejects(relay.send(a, pcm), { code: 'stt_failed', cause: reply });
+  await assert.rejects(relay.draft(a, pcm), { code: 'stt_failed', cause: reply });
   assert.deepEqual(relay.conversation(a, 20), [milk, onWay, bread]);
   assert.deepEqual(relay.conversation(b, 1), [bread]);
   const legacy = { ...bread, id: 'legacy' };
@@ -61,7 +62,7 @@ test('two boards read their peer’s newest note across sends, errors and restar
   assert.deepEqual(reopened.screen(a), relay.screen(a));
   assert.deepEqual(reopened.screen(b), relay.screen(b));
   reply = 'thanks';
-  const thanks = await reopened.send(b, pcm);
+  const thanks = await deliver(reopened, b, pcm);
   assert.deepEqual(open().conversation(a, 20), [milk, onWay, bread, legacy, thanks]);
 
   function checkGrowth(iteration: number) {
@@ -74,6 +75,44 @@ test('two boards read their peer’s newest note across sends, errors and restar
   checkGrowth(2);
   time = '2026-11-27T18:12:00Z';
   checkGrowth(4);
-  await reopened.send(a, pcm);
+  await deliver(reopened, a, pcm);
   checkGrowth(3);
+});
+
+test('a draft reaches the peer only after the sender confirms it', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-draft-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'messages.jsonl');
+  const devices = DeviceDirectory.parse(example);
+  const [a, b] = devices.all();
+  let reply = 'first take';
+  let next = 0;
+  const open = () => new VoiceRelay({
+    devices, log: MessageLog.open(path), now: () => new Date('2026-11-24T18:12:00Z'),
+    stt: { async transcribe() { return reply; } }, newId: () => `id-${++next}`,
+  });
+  const relay = open();
+  const pcm = Buffer.alloc(9600);
+  const first = await relay.draft(a, pcm);
+  assert.deepEqual(first, { id: 'id-1', from: 'a', to: 'b', recordedAt: '2026-11-24T18:12:00.000Z', text: 'first take' });
+  assert.equal(relay.screen(b).text, 'Hold the button to talk to Ana.');
+  assert.deepEqual(relay.conversation(a, 20), []);
+
+  reply = 'second take';
+  const second = await relay.draft(a, pcm);
+  assert.throws(() => relay.send(a, first.id), { code: 'draft_expired' });
+  assert.throws(() => relay.send(b, second.id), { code: 'draft_expired' });
+  relay.cancel(b, second.id);
+  const message = relay.send(a, second.id);
+  assert.deepEqual(message, { id: 'id-2', from: 'a', to: 'b', sentAt: '2026-11-24T18:12:00.000Z', text: 'second take' });
+  assert.equal(relay.screen(b).text, 'Ana: second take');
+  assert.throws(() => relay.send(a, second.id), { code: 'draft_expired' });
+
+  reply = 'never mind';
+  const dropped = await relay.draft(a, pcm);
+  relay.cancel(a, dropped.id);
+  assert.throws(() => relay.send(a, dropped.id), { code: 'draft_expired' });
+  const pending = await relay.draft(b, pcm);
+  assert.throws(() => open().send(b, pending.id), { code: 'draft_expired' });
+  assert.deepEqual(open().conversation(a, 20), [message]);
 });

@@ -11,12 +11,13 @@ const HEIGHT = PANEL.height - 2 * PAD;
 const TEXT_SIZES = [20, 16, 14] as const;
 export type TextSize = typeof TEXT_SIZES[number];
 const LINE_HEIGHT = { 20: 24, 16: 19, 14: 16 } satisfies Record<TextSize, number>;
+const FOOTER = { size: 14, height: 18 } as const;
 export type CardLayout = { fit: 'text' | 'cut'; size: TextSize; lines: readonly string[] };
 
-export function layoutCard(ctx: SKRSContext2D, text: string): CardLayout {
+export function layoutCard(ctx: SKRSContext2D, text: string, height: number = HEIGHT): CardLayout {
   for (const size of TEXT_SIZES) {
     const { lines } = layoutText(ctx, text, size, WIDTH);
-    const maxLines = Math.floor(HEIGHT / LINE_HEIGHT[size]);
+    const maxLines = Math.floor(height / LINE_HEIGHT[size]);
     if (lines.length <= maxLines) return { fit: 'text', size, lines };
     if (size === 14) return { fit: 'cut', size, lines: ellipsize(ctx, lines, size, maxLines, WIDTH) };
   }
@@ -28,7 +29,8 @@ export function renderFrame(card: Card): Uint8Array {
   const ctx = createCanvas(width, height).getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
-  const layout = layoutCard(ctx, card.text);
+  const bodyHeight = card.footer ? HEIGHT - FOOTER.height : HEIGHT;
+  const layout = layoutCard(ctx, card.text, bodyHeight);
   ctx.beginPath();
   ctx.rect(PAD, PAD, WIDTH, HEIGHT);
   ctx.clip();
@@ -36,12 +38,23 @@ export function renderFrame(card: Card): Uint8Array {
   ctx.fillStyle = '#000';
   ctx.textBaseline = 'top';
   const lineHeight = LINE_HEIGHT[layout.size];
-  const top = PAD + Math.floor((HEIGHT - layout.lines.length * lineHeight) / 2);
+  const top = PAD + Math.floor((bodyHeight - layout.lines.length * lineHeight) / 2);
   const keepOut = layout.lines.map((line, i) => {
     const y = top + i * lineHeight;
     ctx.fillText(line, PAD, y);
     return { x: PAD, y, w: Math.ceil(ctx.measureText(line).width), h: lineHeight };
   });
+  if (card.footer) {
+    ctx.font = `${FOOTER.size}px ${FONT}`;
+    // The font is monospaced, so a footer that fits keeps its spaces as columns.
+    const line = ctx.measureText(card.footer).width <= WIDTH ? card.footer
+      : ellipsize(ctx, layoutText(ctx, card.footer, FOOTER.size, WIDTH).lines, FOOTER.size, 1, WIDTH)[0];
+    const w = Math.ceil(ctx.measureText(line).width);
+    const x = PAD + Math.floor((WIDTH - w) / 2);
+    const band = PAD + HEIGHT - FOOTER.height;
+    ctx.fillText(line, x, band + 2);
+    keepOut.push({ x, y: band, w, h: FOOTER.height });
+  }
   const bits = packMono(ctx.getImageData(0, 0, width, height).data, width, height);
   drawVines(bits, growVines(card.growth.seed), card.growth.iteration / FULL, keepOut);
   return bits;

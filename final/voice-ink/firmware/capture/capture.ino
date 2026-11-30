@@ -16,6 +16,17 @@ I2SClass mic;
 int32_t frame[256];
 int16_t *clip;
 
+void reportWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    auto reason = static_cast<wifi_err_reason_t>(info.wifi_sta_disconnected.reason);
+    Serial.printf("Wi-Fi disconnected: %s (%u)\n", WiFi.STA.disconnectReasonName(reason), unsigned(reason));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
+    Serial.println("Joined Wi-Fi. Waiting for an IP address.");
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("Wi-Fi ready at %s. Hold the button and speak.\n", WiFi.localIP().toString().c_str());
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -29,9 +40,10 @@ void setup() {
     Serial.println("I2S failed to start.");
     while (true) delay(1000);
   }
+  WiFi.onEvent(reportWiFiEvent);
   WiFi.mode(WIFI_STA);
+  Serial.printf("Connecting to Wi-Fi. Receiver: %s\n", CAPTURE_URL);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.printf("Uploading to %s. Hold the button and speak.\n", CAPTURE_URL);
 }
 
 size_t readFrame() {

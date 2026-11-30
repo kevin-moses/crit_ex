@@ -2,11 +2,15 @@
 
 Hold the button on one Feather to leave a voice note for the other. The Express server transcribes the clip with the configured speech-to-text model and renders a 296×128 monochrome bitmap in JavaScript. Both boards use the same hardware and protocol.
 
+After you release the button, the board shows the transcript for confirmation. Press the button once to send the note. Press it twice within half a second to discard the note and restore the previous screen. The server holds the confirmed note for the other board.
+
 | When | What appears on the board |
 | --- | --- |
 | Daily wake or power-on | The newest note from the other person, for example `Ben: On my way`. Before the first note, an invitation to hold the button. |
-| Successful send | Your own note, exactly as the other board will display it. It stays until the next wake or send. |
-| Failed send with a frame | A retry notice. The next daily wake restores the other person's note. |
+| Transcribed recording | Your note as the other board will display it, above `(o) SEND` on the left and `(o)(o) CANCEL` on the right. Each `(o)` is one press. The other board sees nothing yet. |
+| Confirmed send | Your own note, exactly as the other board will display it. It stays until the next wake or send. |
+| Cancelled draft | The screen from before the recording. |
+| Failed recording or expired draft | A retry notice. The next daily wake restores the other person's note. |
 
 If two notes arrive between wakes, the next wake shows the newer one. The history endpoint retains both.
 
@@ -70,7 +74,7 @@ npm run simulate -- --from a --say 'I miss you'
 npm run simulate -- --from b --say 'On my way'
 ```
 
-The simulator synthesizes audio with Cartesia. To supply a microphone capture, replace `--say 'I miss you'` with `--pcm recording.pcm`. Add `--server https://your-host` for a remote server. The simulator saves the sender's response in `out/<from>-after-send.png` and the peer's screen in `out/<peer>.png`. It compares their bytes after each successful send and prints the stored transcript.
+The simulator synthesizes audio with Cartesia. To supply a microphone capture, replace `--say 'I miss you'` with `--pcm recording.pcm`. Add `--server https://your-host` for a remote server. The simulator confirms each draft immediately. It saves the confirmation screen in `out/<from>-draft.png`, the sender's response in `out/<from>-after-send.png`, and the peer's screen in `out/<peer>.png`. It compares their bytes after each successful send and prints the stored transcript.
 
 Run `npm run typecheck` and `npm test` to check the server locally. The adapter tests use a local HTTP server.
 
@@ -115,7 +119,7 @@ SKETCH=final/voice-ink/firmware/capture
 cp -n "$SKETCH/secrets.example.h" "$SKETCH/secrets.h"
 INDEX=https://espressif.github.io/arduino-esp32/package_esp32_index.json
 arduino-cli core update-index --additional-urls "$INDEX"
-arduino-cli core install esp32:esp32@3.1.3 --additional-urls "$INDEX"
+arduino-cli core install esp32:esp32@3.3.11 --additional-urls "$INDEX"
 arduino-cli board list
 ```
 
@@ -127,7 +131,9 @@ arduino-cli compile --upload -p "$PORT" --fqbn esp32:esp32:esp32s3:PSRAM=opi,Fla
 arduino-cli monitor -p "$PORT" -c baudrate=115200
 ```
 
-In Arduino IDE, use **ESP32S3 Dev Module**, **OPI PSRAM**, **16MB** flash, and **Disabled** for USB CDC On Boot.
+In Arduino IDE, install **esp32 by Espressif Systems 3.3.11** in Boards Manager. Use **ESP32S3 Dev Module**, **OPI PSRAM**, **16MB** flash, and **Disabled** for USB CDC On Boot.
+
+If an earlier build prints `user context not in internal RAM` followed by `I2S failed to start`, close the serial monitor, install the core version above, and compile and upload again. Open one monitor at 115200 baud and tap RST. After microphone initialization, the sketch prints `Connecting to Wi-Fi`. Wait for `Wi-Fi ready at …` before recording. If the connection fails, check the serial monitor for the disconnect reason.
 
 ### Record the notes
 
@@ -155,6 +161,35 @@ Treat a gap of two or fewer total word errors as a tie for this listening test. 
 
 To use the winner on the relay, set `STT_MODEL` in `.env` to its report name, then restart the configured server with `npm start`.
 
+## Send from the breadboard
+
+The `firmware/board` sketch records a note, shows the transcript on the e-ink panel, and waits for you to send or cancel it. It runs on the ESP32-S3 DevKitC-1 N16R8 with the microphone and button wiring from [Connect the breadboard](#connect-the-breadboard). Connect the Waveshare 2.9-inch V2 panel with its 8-pin cable.
+
+| Panel pin | ESP32-S3 connection |
+| --- | --- |
+| VCC and GND | 3.3 V and GND |
+| DIN and CLK | GPIO 11 and GPIO 12 |
+| CS and DC | GPIO 10 and GPIO 9 |
+| RST and BUSY | GPIO 14 and GPIO 13 |
+
+Install **GxEPD2** and **Adafruit GFX Library** with the Arduino Library Manager. Start the server with `npm start`. From the repository root, create the board settings.
+
+```sh
+SKETCH=final/voice-ink/firmware/board
+cp -n "$SKETCH/secrets.example.h" "$SKETCH/secrets.h"
+```
+
+In `secrets.h`, set the Wi-Fi name and password, the server URL on port 3000, and this board's `id` and `token` from `server/devices.json`. Use the computer's address on the shared network, not `localhost`. Compile and upload with the same board options as the capture sketch.
+
+```sh
+arduino-cli compile --upload -p "$PORT" --fqbn esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M "$SKETCH"
+arduino-cli monitor -p "$PORT" -c baudrate=115200
+```
+
+At startup, the board fetches `/screen` and draws it. If the server is unreachable, it retries every 30 seconds. Hold the button while you speak. The RGB LED lights red while recording and blue while the board waits for the server. A 0.3-second minimum applies. The draft appears on the panel. Press once to send it. Press twice to cancel. The board then redraws the screen it showed before the recording.
+
+If a request fails, the LED blinks red three times. A failed send keeps the draft, so press once to retry. The server keeps one draft per board in memory. A new recording replaces it, and a server restart discards it. The breadboard sketch stays awake and ignores `X-Sleep-Seconds`.
+
 ## Device protocol
 
 All device routes start with `/api/devices/:id` and require `Authorization: Bearer <token>` for that ID. A frame body uses `application/octet-stream`. Every frame response includes `X-Sleep-Seconds`, a positive number of seconds until this board's next local wake.
@@ -162,7 +197,9 @@ All device routes start with `/api/devices/:id` and require `Authorization: Bear
 | Method and path | Request | Response |
 | --- | --- | --- |
 | `GET /screen` | Daily timer wake or power-on | 200 and the latest incoming frame. |
-| `POST /messages` | Raw signed 16-bit little-endian mono PCM at 16 kHz. Use `application/octet-stream`. Chunked encoding is supported. Limit 512,000 bytes. | 201 and the sender's frame with `X-Message-Id`, or a notice frame with `X-Error`. |
+| `POST /drafts` | Raw signed 16-bit little-endian mono PCM at 16 kHz. Use `application/octet-stream`. Chunked encoding is supported. Limit 512,000 bytes. | 201 and the confirmation frame with `X-Draft-Id`, or a notice frame with `X-Error`. The peer cannot see the draft. |
+| `POST /drafts/:draftId/send` | Button press while a draft shows. No body. | 201 and the sender's frame with `X-Message-Id`. 410 and a notice frame if the board has no draft with that ID. |
+| `DELETE /drafts/:draftId` | Double press while a draft shows | 204. Redraw the screen from before the recording. |
 | `GET /screen.png` | Operator preview | 200 and an `image/png` decoded from the peer note's packed pixels. |
 | `GET /messages` | Debug history | 200 and the last 20 messages in both directions, oldest first. |
 
@@ -174,6 +211,7 @@ The public `GET /healthz` route returns `{"ok":true}`.
 | 404 | `unknown_device` | JSON |
 | 413 | `too_large` | JSON |
 | 415 | `unsupported_media_type` | JSON |
+| 410 | `draft_expired` | Frame |
 | 422 | `too_short`, `no_speech` | Frame |
 | 502 | `stt_failed` | Frame |
 | 500 | `internal` | JSON |
@@ -187,6 +225,7 @@ Use an ESP32 Feather, a 2.9-inch 296×128 e-ink display, an Adafruit ICS-43434 I
 1. On power-up or a timer wake, connect to Wi-Fi and fetch `/screen` once. A wake within the hour before the scheduled time counts as that day's fetch, including a power-on. At a daylight-saving transition, a repeated wake time uses the first occurrence. A missing wake time moves forward by the size of the gap.
 2. On button wake, light the Feather LED and start I2S before Wi-Fi. Record while held, for up to 15 seconds. Start the Wi-Fi connection during recording. A release under 0.3 seconds can return directly to sleep. Turn off the LED when recording ends.
 3. Set I2S to 16 kHz with 32-bit slots. Ground the mic's L/R pin and read the left channel. Convert each sample with `(int16_t)(raw32 >> 16)` and send it little-endian. The server removes DC offset and amplifies quiet clips. If 16 kHz capture sounds poor, sample at 32 kHz and average each pair of samples before sending.
-4. Buffer clips in PSRAM and POST once after release. A 15-second clip occupies 480,000 bytes. On a Feather without PSRAM, buffer the start while Wi-Fi connects and send the recording as one chunked upload. Finish the request on release. Use an HTTP timeout of at least 45 seconds. A repeated POST can duplicate a note.
-5. For any frame response, including a 422 or 502, check the media type and byte count. Set `setRotation(1)`, clear the display buffer to white, and call `drawBitmap(0, 0, buf, 296, 128, EPD_BLACK)`. Perform one full refresh.
-6. Set the timer with `esp_sleep_enable_timer_wakeup((uint64_t)sleepSeconds * 1000000ULL)` and use the button as an `ext0` wake source. A send response schedules the next local wake even when it falls within the next hour. On network failure, a non-frame body, or an invalid timer header, keep the existing panel image and sleep for 3,600 seconds.
+4. Buffer clips in PSRAM and POST them to `/drafts` once after release. A 15-second clip occupies 480,000 bytes. On a Feather without PSRAM, buffer the start while Wi-Fi connects and send the recording as one chunked upload. Finish the request on release. Use an HTTP timeout of at least 45 seconds.
+5. For any frame response, including a 410, 422, or 502, check the media type and byte count. Set `setRotation(1)`, clear the display buffer to white, and call `drawBitmap(0, 0, buf, 296, 128, EPD_BLACK)`. Perform one full refresh.
+6. Keep a copy of the last `/screen` or confirmed send frame. While a draft shows, stay awake. Count presses from the moment the draft starts drawing, including during the refresh. Once the button has been released for 0.5 seconds, POST `/drafts/:draftId/send` after one press, or DELETE the draft and redraw the copy after two. A repeated send returns 410 and does not duplicate the note.
+7. Set the timer with `esp_sleep_enable_timer_wakeup((uint64_t)sleepSeconds * 1000000ULL)` and use the button as an `ext0` wake source. A send response schedules the next local wake even when it falls within the next hour. On network failure, a non-frame body, or an invalid timer header, keep the existing panel image and sleep for 3,600 seconds.
