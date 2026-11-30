@@ -77,11 +77,14 @@ async function simulate() {
   const sent = await request(device.id, `drafts/${draft.headers.get('X-Draft-Id')}/send`, 'POST');
   report('send', sent);
   const sentBits = await saveFrame(sent, `out/${device.id}-after-send.png`);
-  const peer = await request(device.peer, 'screen');
-  if (!peer.ok) throw new Error(`Peer screen returned HTTP ${peer.status}`);
-  const peerBits = await saveFrame(peer, `out/${device.peer}.png`);
+  const peerBits: Buffer[] = [];
+  for (const id of device.peers) {
+    const screen = await request(id, 'screen');
+    if (!screen.ok) throw new Error(`Peer ${id} screen returned HTTP ${screen.status}`);
+    peerBits.push(await saveFrame(screen, `out/${id}.png`));
+  }
   if (sent.status !== 201) throw new Error('Send failed. The after-send image contains the panel notice.');
-  assert.deepEqual(sentBits, peerBits, 'The peer screen differs from the send reply');
+  assert.deepEqual(sentBits, peerBits[0], `The ${device.peers[0]} screen differs from the send reply`);
   const history = await request(device.id, 'messages');
   if (!history.ok) throw new Error(`Message history returned HTTP ${history.status}`);
   const notes: Message[] = await history.json();

@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import example from '../devices.example.json' with { type: 'json' };
 import { DeviceDirectory } from '../src/devices.ts';
 import { createApp } from '../src/http.ts';
-import { pairSeed } from '../src/growth.ts';
+import type { DeviceId } from '../src/domain.ts';
+import { circleSeed } from '../src/growth.ts';
 import { MessageLog } from '../src/message-log.ts';
 import { VoiceRelay } from '../src/relay.ts';
 import { renderFrame } from '../src/render/frame.ts';
@@ -56,10 +57,10 @@ test('two boards exchange frames, retain their own wake times, and recover after
     return bits;
   }
   const [a, b] = devices.all();
-  const seed = pairSeed(a.id, b.id);
+  const seed = circleSeed([a.id, b.id]);
   const floor = { seed, iteration: 2 };
   const aIdle = await readFrame(await get('a'), 200, 46080);
-  assert.deepEqual(aIdle, Buffer.from(renderFrame(idleCard(b, floor))));
+  assert.deepEqual(aIdle, Buffer.from(renderFrame(idleCard([b], floor))));
   const bIdle = await readFrame(await get('b'), 200, 74880);
   reply = 'pick up the dog';
   const held = await post('a');
@@ -157,4 +158,47 @@ test('two boards exchange frames, retain their own wake times, and recover after
   assert.deepEqual(await readFrame(await get('a'), 200, 18000), london);
   assert.deepEqual(await readFrame(await post('b', Buffer.alloc(100)), 422, 46800),
     Buffer.from(renderFrame(noticeCard('too_short', { seed, iteration: 4 }))));
+});
+
+test('a send from a board with several peers reaches every peer screen', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'voice-http-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [ana, ben] = example.devices;
+  const rows = [{ ...ana, peers: ['b', 'c'] }, ben, { ...ben, id: 'c', name: 'Cy', peers: ['a'], token: 'change-me-c-0000000000' }];
+  const devices = DeviceDirectory.parse({ devices: rows });
+  const now = () => new Date('2026-11-24T18:12:00Z');
+  let reply = '';
+  const relay = new VoiceRelay({ devices, now, stt: { async transcribe() { return reply; } }, log: MessageLog.open(join(dir, 'log.jsonl')) });
+  const server = createApp({ devices, relay, now }).listen(0, '127.0.0.1');
+  t.after(() => { server.close(); });
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const call = (id: string, path: string, body?: Buffer<ArrayBuffer>, method = body ? 'POST' : 'GET') => fetch(`http://127.0.0.1:${address.port}/api/devices/${id}/${path}`, {
+    method, body,
+    headers: { Authorization: 'Bearer ' + rows.find(row => row.id === id)?.token, 'Content-Type': 'application/octet-stream' },
+  });
+  async function deliver(id: string) {
+    const draft = await call(id, 'drafts', Buffer.alloc(9600));
+    assert.equal(draft.status, 201);
+    await draft.arrayBuffer();
+    return call(id, `drafts/${draft.headers.get('X-Draft-Id')}/send`, undefined, 'POST');
+  }
+  const bits = async (response: Response) => Buffer.from(await response.arrayBuffer());
+  const [a, b, c] = devices.all();
+  const floor = (...ids: string[]) => ({ seed: circleSeed(ids as DeviceId[]), iteration: 2 });
+
+  assert.deepEqual(await bits(await call('a', 'screen')), Buffer.from(renderFrame(idleCard([b, c], floor('a', 'b', 'c')))));
+  reply = 'dinner at six';
+  const sent = await deliver('a');
+  assert.equal(sent.status, 201);
+  const reply201 = await bits(sent);
+  assert.deepEqual(await bits(await call('b', 'screen')), reply201);
+  assert.deepEqual(await bits(await call('c', 'screen')), Buffer.from(renderFrame(noteCard(a, { text: reply }, floor('a', 'c')))));
+  reply = 'bringing dessert';
+  assert.equal((await deliver('c')).status, 201);
+  assert.deepEqual(await bits(await call('a', 'screen')), Buffer.from(renderFrame(noteCard(c, { text: reply }, floor('a', 'b', 'c')))));
+  const history = (id: string) => call(id, 'messages').then(response => response.json());
+  assert.deepEqual((await history('a')).map((m: { to: string[] }) => m.to), [['b', 'c'], ['a']]);
+  assert.deepEqual((await history('b')).map((m: { text: string }) => m.text), ['dinner at six']);
 });

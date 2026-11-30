@@ -13,8 +13,10 @@ export function noteCard(sender: Pick<Device, 'name'>, message: Pick<Message, 't
   return { text: `${sender.name}: ${message.text}`, growth };
 }
 
-export function idleCard(peer: Pick<Device, 'name'>, growth: Growth): Card {
-  return { text: `Hold the button to talk to ${peer.name}.`, growth };
+const names = new Intl.ListFormat('en', { type: 'conjunction' });
+
+export function idleCard(peers: readonly Pick<Device, 'name'>[], growth: Growth): Card {
+  return { text: `Hold the button to talk to ${names.format(peers.map(peer => peer.name))}.`, growth };
 }
 
 export function noticeCard(error: SendError, growth: Growth): Card {

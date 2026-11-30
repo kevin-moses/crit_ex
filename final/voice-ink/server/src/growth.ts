@@ -5,8 +5,8 @@ export const FLOOR = 2;
 export const FULL = 30;
 export const KEEP = 0.5;
 
-export function pairSeed(a: DeviceId, b: DeviceId): number {
-  return createHash('sha256').update([a, b].sort().join('|')).digest().readUInt32BE(0);
+export function circleSeed(ids: readonly DeviceId[]): number {
+  return createHash('sha256').update([...ids].sort().join('|')).digest().readUInt32BE(0);
 }
 
 export function vineIteration(sentAt: readonly string[], timeZone: TimeZone, now: Date): number {

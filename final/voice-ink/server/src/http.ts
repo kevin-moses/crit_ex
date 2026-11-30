@@ -61,7 +61,7 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     try {
       const draft = await relay.draft(device, req.body);
       res.set('X-Draft-Id', draft.id);
-      frame(res, device, draftCard(device, draft, relay.growth(devices.get(device.peer)!)), 201, 'draft');
+      frame(res, device, draftCard(device, draft, relay.growth(devices.get(draft.to[0])!)), 201, 'draft');
     } catch (error) {
       notice(res, device, error, 'draft');
     }
@@ -71,7 +71,7 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     try {
       const message = relay.send(device, String(req.params.draftId));
       res.set('X-Message-Id', message.id);
-      frame(res, device, noteCard(device, message, relay.growth(devices.get(device.peer)!)), 201, 'send');
+      frame(res, device, noteCard(device, message, relay.growth(devices.get(message.to[0])!)), 201, 'send');
     } catch (error) {
       notice(res, device, error, 'send');
     }
