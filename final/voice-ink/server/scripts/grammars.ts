@@ -8,6 +8,7 @@ import { drawVines, growVines, type Rect, type Segment } from '../src/render/vin
 import { inkAt } from '../test/pixels.ts';
 import { previewCards } from './preview.ts';
 import { creeper } from './grammars/creeper.ts';
+import { fern } from './grammars/fern.ts';
 import { hedgerow } from './grammars/hedgerow.ts';
 import { meander } from './grammars/meander.ts';
 import { scrollwork } from './grammars/scrollwork.ts';
@@ -40,7 +41,7 @@ const ivy: Grammar = {
   grow: growVines,
 };
 
-const GRAMMARS: readonly Grammar[] = [ivy, hedgerow, creeper, wisteria, scrollwork, meander];
+const GRAMMARS: readonly Grammar[] = [ivy, hedgerow, fern, creeper, wisteria, scrollwork, meander];
 
 type View = 'short' | 'long' | 'vines';
 type Metrics = { segments: number; growMs: number; inkAt2: number; clearAt12: boolean; coverAt30: number };

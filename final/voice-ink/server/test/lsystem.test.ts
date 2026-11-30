@@ -1,25 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { check, describe, expand, trace, type LSystem } from '../scripts/grammars/lsystem.ts';
+import { check, describe, expand, trace } from '../scripts/grammars/lsystem.ts';
+import { FERN } from '../scripts/grammars/fern.ts';
 import { HEDGEROW } from '../scripts/grammars/hedgerow.ts';
 import { rng } from '../scripts/grammars/shared.ts';
 
-// The Barnsley fern as a bracketed L-system: the axiom is "-X", so the turtle first turns 25° clockwise.
-const FERN: LSystem = {
-  variables: ['X', 'F'],
-  constants: ['+', '-', '[', ']'],
-  axiom: '-X',
-  productions: [
-    { from: 'X', to: 'F+[[X]-X]-F[-FX]+X' },
-    { from: 'F', to: 'FF' },
-  ],
-  angle: 25,
-};
+// The Barnsley fern from the grammar page: the axiom is "-X", so the turtle first turns 25° clockwise.
 const fail = () => { throw new Error('a deterministic system must not draw random numbers'); };
 const count = (word: string, symbol: string) => [...word].filter(c => c === symbol).length;
 
 test('the fern rewrites X and F in parallel, one generation at a time', () => {
   check(FERN);
+  assert.equal(FERN.axiom, '-X');
+  assert.equal(FERN.angle, 25);
   assert.equal(expand(FERN, 0, fail), '-X');
   const x = 'F+[[X]-X]-F[-FX]+X';
   assert.equal(expand(FERN, 1, fail), '-' + x);
