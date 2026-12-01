@@ -47,6 +47,7 @@ type View = 'short' | 'long' | 'vines';
 type Metrics = { segments: number; growMs: number; inkAt2: number; clearAt12: boolean; coverAt30: number };
 type Text = { bits: Uint8Array; keepOut: Rect[] };
 
+const SHORT_NOTE = 'Moose: I saw a duck in the park and it reminded me of you somehow';
 const PAD = 6;
 const LINE_HEIGHT: Record<TextSize, number> = { 20: 24, 16: 19, 14: 16 };
 const PAIR = pairSeed('a' as DeviceId, 'b' as DeviceId);
@@ -403,7 +404,7 @@ console.table(Object.fromEntries(GRAMMARS.map((g, i) => {
 })));
 
 const texts: Record<View, Text> = {
-  short: textFrame(cards.get('onway')!),
+  short: textFrame({ ...cards.get('onway')!, text: SHORT_NOTE }),
   long: textFrame(cards.get('bakery')!),
   vines: BLANK,
 };
