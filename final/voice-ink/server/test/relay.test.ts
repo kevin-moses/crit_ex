@@ -10,7 +10,7 @@ import { circleSeed } from '../src/growth.ts';
 import { MessageLog } from '../src/message-log.ts';
 import { VoiceRelay, type SpeechToText } from '../src/relay.ts';
 
-test('two boards read their peer’s newest note across sends, errors and restarts', async t => {
+test('two boards read the newest note between them across sends, errors and restarts', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'relay-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, 'data', 'messages.jsonl');
@@ -40,15 +40,15 @@ test('two boards read their peer’s newest note across sends, errors and restar
   const milk = await deliver(relay, a, pcm);
   assert.deepEqual(milk.to, ['b']);
   assert.ok(Buffer.from(calls[0]).readInt16LE(0) > 29000);
-  assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben.');
-  assert.deepEqual(relay.screen(b), { text: 'Ana: can you grab oat milk', growth });
+  assert.deepEqual(relay.screen(a), { text: 'Ana: can you grab oat milk', growth });
+  assert.deepEqual(relay.screen(b), relay.screen(a));
   reply = 'on my way';
   const onWay = await deliver(relay, b, pcm);
   assert.equal(relay.screen(a).text, 'Ben: on my way');
-  assert.equal(relay.screen(b).text, 'Ana: can you grab oat milk');
+  assert.equal(relay.screen(b).text, 'Ben: on my way');
   reply = 'and bread';
   const bread = await deliver(relay, a, pcm);
-  assert.equal(relay.screen(a).text, 'Ben: on my way');
+  assert.equal(relay.screen(a).text, 'Ana: and bread');
   assert.equal(relay.screen(b).text, 'Ana: and bread');
   reply = ' \t ';
   await assert.rejects(relay.draft(a, pcm), { code: 'no_speech' });
@@ -80,6 +80,19 @@ test('two boards read their peer’s newest note across sends, errors and restar
   checkGrowth(4);
   await deliver(reopened, a, pcm);
   checkGrowth(3);
+
+  // A reset of either board stands for 25 silent days on both, and the next note keeps half of them.
+  reopened.resetGrowth(b);
+  checkGrowth(27);
+  assert.equal(open().growth(a).iteration, 27);
+  time = '2026-11-28T18:12:00Z';
+  checkGrowth(28);
+  await deliver(reopened, a, pcm);
+  checkGrowth(15);
+  await deliver(reopened, b, pcm);
+  checkGrowth(15);
+  reopened.resetGrowth(a);
+  checkGrowth(27);
 });
 
 test('a draft reaches the peer only after the sender confirms it', async t => {
@@ -144,16 +157,18 @@ test('a board with several peers sends to all of them and hears from each', asyn
   assert.deepEqual(dinner.to, ['b', 'c']);
   assert.equal(relay.screen(b).text, 'Ana: dinner at six');
   assert.equal(relay.screen(c).text, 'Ana: dinner at six');
-  assert.equal(relay.screen(a).text, 'Hold the button to talk to Ben and Cy.');
+  assert.equal(relay.screen(a).text, 'Ana: dinner at six');
   reply = 'running late';
   const late = await deliver(b);
   assert.deepEqual(late.to, ['a']);
   assert.equal(relay.screen(a).text, 'Ben: running late');
+  assert.equal(relay.screen(b).text, 'Ben: running late');
   assert.equal(relay.screen(c).text, 'Ana: dinner at six');
   reply = 'bringing dessert';
   const dessert = await deliver(c);
   assert.equal(relay.screen(a).text, 'Cy: bringing dessert');
-  assert.equal(relay.screen(b).text, 'Ana: dinner at six');
+  assert.equal(relay.screen(b).text, 'Ben: running late');
+  assert.equal(relay.screen(c).text, 'Cy: bringing dessert');
 
   const reopened = open();
   assert.deepEqual(reopened.conversation(a, 20), [dinner, late, dessert]);

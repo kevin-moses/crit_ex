@@ -2,8 +2,8 @@ import { deepStrictEqual } from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { FRAME_BYTES, PANEL, type Card, type DeviceId } from '../src/domain.ts';
-import { FULL, pairSeed } from '../src/growth.ts';
-import { bitsToPng, FONT, layoutCard, renderFrame, type TextSize } from '../src/render/frame.ts';
+import { circleSeed, FULL } from '../src/growth.ts';
+import { bitsToPng, drawNote, renderFrame } from '../src/render/frame.ts';
 import { drawVines, growVines, type Rect, type Segment } from '../src/render/vines.ts';
 import { inkAt } from '../test/pixels.ts';
 import { previewCards } from './preview.ts';
@@ -17,24 +17,23 @@ import { wisteria } from './grammars/wisteria.ts';
 
 const ivy: Grammar = {
   id: 'ivy',
-  name: 'Ivy (current)',
-  look: 'Two shoots trace a rounded frame, then ivy tendrils wander in toward the middle.',
+  name: 'Meeting shoots (current)',
+  look: 'Pairs of shoots grow in from past the top and bottom edges, coil where they meet at the middle, then run sideways. Ivy tendrils branch off them.',
   definition: {
     kind: 'parametric grammar',
     lines: [
-      'Mirrors src/render/vines.ts growVines, the shipped renderer. Not an L-system.',
-      'axiom: Frame',
-      'Frame → Shoot(+1) Shoot(−1)     two halves of a rounded-rectangle path inset 10 px from the panel edge with corner radius 9',
-      'Shoot(d) → Stem Bud? Spur? Shoot     a stem every 3 px with a wavy offset 1.6 sin(s / 6.5 + φ1) + 0.6 sin(s / 15 + φ2)',
-      '  Stem: 3 px wide. Bud: every 5 to 10 px, alternating sides. Spur: first at 12 to 22 px, then every 14 to 26 px',
-      'Spur → Stem{2..4} Bud Blossom?     stems of 2.6 px, leaning ±(0.5 to 0.85) rad and the lean shrinks by 35% each stem. Blossom with p = 0.45',
-      'Anchor → IvyLeaf     each Stem on the frame is an Anchor, with p = 0.5. After iteration 12',
-      'Anchor → Tendril     the 3rd to 6th Anchor onward, starting at a random offset of 0 to 2. After iteration 12',
-      'Tendril(order) → Stem IvyLeaf? Fork? Tendril     3 px steps, length 70 to 160 px at order 0',
-      '  heading changes by wobble · sin(step / 3.2 + φ) / 2 ± 0.125 rad, plus 3.5% of the angle to the panel centre',
-      '  IvyLeaf: from step 2, then every 2 to 3 steps, alternating sides at 1.2 rad',
-      '  Fork: from step 4 to 8, then every 5 to 11 steps, with p = 0.45 → Tendril(order + 1), turned ±(0.7 to 1.2) rad, 55% of the remaining length',
-      '  order ≤ 2. A tendril ends at the panel edge',
+      'Mirrors src/render/vines.ts growVines, the shipped renderer. Not an L-system. Every piece covers the note.',
+      'axiom: Pair{2..3}     2, or 3 with p = 0.4, meeting points spread across the width, ±20 px, at mid-height ±5 px',
+      'Pair → Shoot(top) Shoot(bottom)     each starts 6 px past its edge, ±35 px from the meeting point, at born 0.002 to 0.042',
+      'Shoot → Stem Leaf? Fork? Shoot     3 px steps, 0.0065 of growth per step inside the panel; steps beyond the edge are born at once',
+      '  heading changes by wobble · sin(step / 3.2 + φ) / 2 ± 0.125 rad, then steer:',
+      '  in: turn 10% toward the meeting point until within 9 px. coil: turn 0.42 rad a step for 12 to 19 steps, the pair in opposite senses',
+      '  run: turn 7% toward horizontal, the top and bottom shoot of a pair running opposite ways. Ends 4 steps past the edge',
+      '  Stem: up to 3 px wide. Leaf: from step 2 to 3, then every 3 to 4 steps, alternating sides at 1.2 rad; bud with p = 0.3, else IvyLeaf',
+      '  Fork: from step 4 to 8, then every 5 to 11 steps, with p = 0.5 → Shoot(order + 1), turned ±(0.7 to 1.2) rad, half the remaining length, no steer',
+      'Anchor → Tendril     each order-0 Stem inside the panel is an Anchor; every 3rd to 6th sends a Tendril square to the shoot, ±0.45 rad',
+      '  starting 0.03 to 0.75 after its Anchor, length 70 to 160 px',
+      'Tendril(order) → Stem IvyLeaf? Fork? Tendril     as before: 3 px steps, IvyLeaf every 2 to 3 steps, Fork with p = 0.45, order ≤ 2, ends at the panel edge',
       'IvyLeaf → heart | diamond | oval     chosen uniformly',
     ],
   },
@@ -47,9 +46,7 @@ type View = 'short' | 'long' | 'vines';
 type Metrics = { segments: number; growMs: number; inkAt2: number; clearAt12: boolean; coverAt30: number };
 type Text = { bits: Uint8Array; keepOut: Rect[] };
 
-const PAD = 6;
-const LINE_HEIGHT: Record<TextSize, number> = { 20: 24, 16: 19, 14: 16 };
-const PAIR = pairSeed('a' as DeviceId, 'b' as DeviceId);
+const PAIR = circleSeed(['a', 'b'] as DeviceId[]);
 const SEEDS = [1, 2, PAIR];
 const ITERATIONS = Array.from({ length: FULL - 1 }, (_, i) => i + 2);
 const VIEWS: { id: View; label: string }[] = [
@@ -59,15 +56,7 @@ const VIEWS: { id: View; label: string }[] = [
 ];
 
 function textFrame(card: Card): Text {
-  const ctx = createCanvas(PANEL.width, PANEL.height).getContext('2d');
-  const layout = layoutCard(ctx, card.text);
-  ctx.font = `${layout.size}px ${FONT}`;
-  const lineHeight = LINE_HEIGHT[layout.size];
-  const top = PAD + Math.floor((PANEL.height - 2 * PAD - layout.lines.length * lineHeight) / 2);
-  const keepOut = layout.lines.map((line, i) => ({
-    x: PAD, y: top + i * lineHeight, w: Math.ceil(ctx.measureText(line).width), h: lineHeight,
-  }));
-  return { bits: renderFrame({ ...card, growth: { ...card.growth, iteration: 0 } }), keepOut };
+  return drawNote(card);
 }
 
 function frameFor(text: Text, vines: readonly Segment[], iteration: number): Uint8Array {
@@ -102,7 +91,8 @@ function checkStructure(grammar: Grammar): void {
         fail(`parent ${piece.parent} is not an earlier stem`);
       }
       if (!(piece.born > 0 && piece.born <= 1)) fail(`born ${piece.born} is outside (0, 1]`);
-      if (piece.over && piece.born <= AROUND) fail(`covers the note at born ${piece.born}`);
+      // The shipped renderer covers the note from the start. The other grammars keep it clear through AROUND.
+      if (grammar !== ivy && piece.over && piece.born <= AROUND) fail(`covers the note at born ${piece.born}`);
       const coords = piece.kind === 'stem' ? [piece.x0, piece.y0, piece.x1, piece.y1] : [piece.x, piece.y];
       if (!coords.every(Number.isFinite)) fail('has a non-finite coordinate');
     }
@@ -174,7 +164,7 @@ async function contactSheets(texts: Record<View, Text>): Promise<void> {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = '#000';
-    ctx.font = `14px ${FONT}`;
+    ctx.font = '14px sans-serif';
     ctx.textBaseline = 'top';
     columns.forEach((iteration, c) => ctx.fillText(`Iteration ${iteration}`, left + c * (PANEL.width + gutter), 4));
     for (const [r, grammar] of GRAMMARS.entries()) {

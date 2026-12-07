@@ -81,7 +81,7 @@ test('two boards exchange frames, retain their own wake times, and recover after
   const milk = await readFrame(sent, 201, 46080);
   assert.notDeepEqual(milk, bIdle);
   assert.deepEqual(await readFrame(await get('b'), 200, 74880), milk);
-  assert.deepEqual(await readFrame(await get('a'), 200, 46080), aIdle);
+  assert.deepEqual(await readFrame(await get('a'), 200, 46080), milk, 'the sender keeps its own note');
   reply = 'on my way';
   const onWay = await readFrame(await deliver('b'), 201, 74880);
   assert.deepEqual(await readFrame(await get('a'), 200, 46080), onWay);
@@ -143,7 +143,7 @@ test('two boards exchange frames, retain their own wake times, and recover after
 
   time = '2026-11-27T18:12:00Z';
   const grown = await readFrame(await get('a'), 200, 46080);
-  assert.deepEqual(grown, Buffer.from(renderFrame(noteCard(b, { text: 'on my way' }, { seed, iteration: 4 }))));
+  assert.deepEqual(grown, Buffer.from(renderFrame(noteCard(a, { text: 'chunked' }, { seed, iteration: 4 }))));
   assert.notDeepEqual(grown, onWay);
   reply = 'see you';
   const afterNote = await readFrame(await deliver('b'), 201, 74880);
@@ -154,10 +154,21 @@ test('two boards exchange frames, retain their own wake times, and recover after
   time = '2026-12-03T02:00:00Z';
   reply = 'good night';
   const london = await readFrame(await deliver('b'), 201, 46800);
-  assert.deepEqual(london, Buffer.from(renderFrame(noteCard(b, { text: reply }, { seed, iteration: 5 }))));
-  assert.deepEqual(await readFrame(await get('a'), 200, 18000), london);
+  assert.deepEqual(london, Buffer.from(renderFrame(noteCard(b, { text: reply }, { seed, iteration: 4 }))));
+  assert.deepEqual(await readFrame(await get('a'), 200, 18000),
+    Buffer.from(renderFrame(noteCard(b, { text: reply }, { seed, iteration: 5 }))));
   assert.deepEqual(await readFrame(await post('b', Buffer.alloc(100)), 422, 46800),
     Buffer.from(renderFrame(noticeCard('too_short', { seed, iteration: 4 }))));
+
+  const reset = await fetch(url('a', 'reset'), { method: 'POST', headers: headers('a') });
+  const lush = Buffer.from(renderFrame(noteCard(b, { text: reply }, { seed, iteration: 27 })));
+  assert.deepEqual(await readFrame(reset, 200, 18000), lush);
+  assert.deepEqual(await readFrame(await get('b'), 200, 46800), lush);
+  reply = 'pruned';
+  const pruned = await readFrame(await deliver('a'), 201, 18000);
+  assert.deepEqual(pruned, Buffer.from(renderFrame(noteCard(a, { text: reply }, { seed, iteration: 14 }))));
+  assert.deepEqual(await readFrame(await get('a'), 200, 18000), pruned);
+  assert.deepEqual(await readFrame(await get('b'), 200, 46800), pruned);
 });
 
 test('a send from a board with several peers reaches every peer screen', async t => {
@@ -192,8 +203,9 @@ test('a send from a board with several peers reaches every peer screen', async t
   reply = 'dinner at six';
   const sent = await deliver('a');
   assert.equal(sent.status, 201);
-  const reply201 = await bits(sent);
-  assert.deepEqual(await bits(await call('b', 'screen')), reply201);
+  assert.deepEqual(await bits(sent), Buffer.from(renderFrame(noteCard(a, { text: reply }, floor('a', 'b', 'c')))));
+  assert.deepEqual(await bits(await call('a', 'screen')), Buffer.from(renderFrame(noteCard(a, { text: reply }, floor('a', 'b', 'c')))));
+  assert.deepEqual(await bits(await call('b', 'screen')), Buffer.from(renderFrame(noteCard(a, { text: reply }, floor('a', 'b')))));
   assert.deepEqual(await bits(await call('c', 'screen')), Buffer.from(renderFrame(noteCard(a, { text: reply }, floor('a', 'c')))));
   reply = 'bringing dessert';
   assert.equal((await deliver('c')).status, 201);

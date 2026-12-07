@@ -23,6 +23,17 @@ test('each completed silent day grows one iteration and each note day keeps half
   }
 });
 
+test('a reset stands for 25 silent days', () => {
+  const at = (days: number, hours = 0) => new Date(now.getTime() + days * 86_400_000 + hours * 3_600_000).toISOString();
+  const cases: [string[], string, number][] = [
+    [[], at(0, -1), 27], [[at(0)], at(0, -1), 14], [[at(0), at(0)], at(0, -1), 14],
+    [[], at(-1), 28], [[at(0)], at(-1), 15], [[at(-1), at(0)], at(-1), 8], [[], at(-3), 30], [[], at(-10), 30],
+  ];
+  for (const [notes, resetAt, expected] of cases) {
+    assert.equal(vineIteration(notes, utc, now, resetAt), expected, `notes ${notes} after a reset at ${resetAt}`);
+  }
+});
+
 test('each board counts silence on its local calendar', () => {
   const sentAt = ['2026-11-21T02:00:00Z'];
   const wake = new Date('2026-11-24T12:00:00Z');

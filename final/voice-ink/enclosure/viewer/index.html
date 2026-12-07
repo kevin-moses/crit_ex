@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Ink vine tray</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one column. Pick a wall design from the strip, see it in 3D, then its four walls laid flat, its rules and print notes. */
+:root {
+  --paper: #eceee8;
+  --surface: #f8f9f5;
+  --ink: #1b211c;
+  --muted: #58635a;
+  --line: #cdd3c8;
+  --moss: #386a42;
+  --filament: #59625c;
+  --ok: #2f6f3e;
+  --warn: #8a5a00;
+  --bad: #a23b2a;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131714; --surface: #1a1f1b; --ink: #e5e9e1; --muted: #97a299;
+    --line: #2d352e; --moss: #8cc089; --filament: #a9b3a8;
+    --ok: #8cc089; --warn: #e0b45c; --bad: #ee8f7c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #131714; --surface: #1a1f1b; --ink: #e5e9e1; --muted: #97a299;
+  --line: #2d352e; --moss: #8cc089; --filament: #a9b3a8;
+  --ok: #8cc089; --warn: #e0b45c; --bad: #ee8f7c;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 400 16px/1.55 var(--body); }
+main { max-width: 1040px; margin: 0 auto; padding: 36px 20px 72px; display: grid; gap: 40px; }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); font-weight: 700; line-height: 1.05; }
+h2 { font-size: 22px; font-weight: 500; }
+p { margin: 0; max-width: 65ch; }
+.lede { color: var(--muted); font-size: 18px; margin-top: 12px; }
+section { display: grid; gap: 16px; min-width: 0; }
+
+.picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.pick { text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; cursor: pointer; display: grid; gap: 8px; }
+.pick[aria-pressed="true"] { border-color: var(--moss); box-shadow: inset 0 0 0 1px var(--moss); }
+.pick:focus-visible, .seg button:focus-visible, .plain:focus-visible { outline: 2px solid var(--moss); outline-offset: 2px; }
+.pick svg { display: block; width: 100%; height: auto; border-radius: 3px; }
+.pick .name { font: 500 17px var(--display); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pick .kind { font: 400 12px var(--body); color: var(--muted); }
+.chip { font: 500 12px var(--body); display: inline-flex; align-items: center; gap: 6px; }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+
+.stage { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+#view { display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 620px; touch-action: none; cursor: grab; }
+#view:active { cursor: grabbing; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 14px 16px; border-top: 1px solid var(--line); align-items: center; }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.group > span { font-size: 13px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { font: 500 13px var(--body); color: var(--ink); background: transparent; border: 0; padding: 7px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--moss); color: var(--surface); }
+.plain { font: 500 13px var(--body); color: var(--moss); background: none; border: 0; padding: 7px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; margin-left: auto; }
+.hint { font-size: 13px; color: var(--muted); }
+#fail { padding: 40px 20px; color: var(--muted); }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; margin: 0; }
+.facts div { padding: 14px 16px; border-left: 1px solid var(--line); margin-left: -1px; }
+.facts dt { font-size: 13px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font: 500 21px var(--display); font-variant-numeric: tabular-nums; }
+.facts dd.small { font: 400 14px var(--mono); padding-top: 5px; }
+
+.walls { display: grid; gap: 20px; }
+.pair { display: flex; flex-wrap: wrap; gap: 20px 4%; }
+figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.wall { fill: var(--filament); }
+.gap { fill: var(--paper); }
+.pick .gap { fill: var(--surface); }
+
+pre { margin: 0; font: 400 13px/1.7 var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; overflow-x: auto; white-space: pre-wrap; }
+pre b { font-weight: 500; color: var(--moss); }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; max-width: 68ch; }
+code { font: 400 14px var(--mono); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Voice Ink vine tray</h1>
+    <p class="lede">Seven ways to open up the tray's walls: two climbing vines, a straight port of the display's Creeper, a tangle, and three closed meshes. Every pattern is cut exactly as it grew, with no smoothing or leaf shaping. Each is a closed, one-piece mesh ready to slice.</p>
+  </header>
+
+  <section aria-label="Designs">
+    <div class="picker" id="picker"></div>
+    <p class="hint">The dot shows the tallest piece of lattice that the overhang check found starting in open air when printed tray-down. Amber is up to 3 mm, usually a leaf tip, and prints ragged without supports. Red is taller and needs supports.</p>
+  </section>
+
+  <section aria-label="3D view">
+    <div class="stage">
+      <canvas id="view" aria-label="3D model of the tray. Drag to orbit, scroll to zoom."></canvas>
+      <p id="fail" hidden>This browser could not start WebGL, so the 3D view is unavailable. The flat walls below still show the pattern.</p>
+      <div class="controls">
+        <div class="group"><span>Walls</span>
+          <div class="seg" data-set="walls"><button type="button" data-v="vine" aria-pressed="true" id="wallsName">Design</button><button type="button" data-v="solid" aria-pressed="false">Solid</button></div>
+        </div>
+        <div class="group"><span>Faceplate</span>
+          <div class="seg" data-set="face"><button type="button" data-v="off" aria-pressed="true">Off</button><button type="button" data-v="on" aria-pressed="false">On</button></div>
+        </div>
+        <div class="group"><span>Board at the port</span>
+          <div class="seg" data-set="board"><button type="button" data-v="none" aria-pressed="true">None</button><button type="button" data-v="feather" aria-pressed="false">Feather S2</button><button type="button" data-v="boost" aria-pressed="false">PowerBoost</button></div>
+        </div>
+        <button type="button" class="plain" id="reset">Reset view</button>
+      </div>
+    </div>
+    <p class="hint">Drag to orbit, scroll or pinch to zoom, right-drag to pan. The board blocks are outlines for checking port alignment, not detailed models. Both boards sit component side down, so the Feather's header pins point up.</p>
+  </section>
+
+  <section aria-label="Figures">
+    <dl class="facts" id="facts"></dl>
+  </section>
+
+  <section>
+    <h2 id="wallsTitle">The four walls, laid flat</h2>
+    <p>Each wall at the same scale, seen from outside with the floor at the bottom. The USB side keeps a solid frame around the port.</p>
+    <div class="walls" id="walls"></div>
+  </section>
+
+  <section>
+    <h2 id="rulesTitle">Growth rules</h2>
+    <pre id="rules"></pre>
+  </section>
+
+  <section>
+    <h2>Printing them</h2>
+    <ul>
+      <li>All seven print tray-down like the solid tray. Climber and Trellis only grow upward at up to 50° from vertical, so their stems carry themselves. Their leaves are not trimmed, so some leaf tips start in open air, up to 2.8 mm below where they attach. Without supports those tips print ragged.</li>
+      <li>Net, Web and Thicket are closed meshes, but some veins dip and start in open air, 9 to 12 mm below the mesh that holds them. They need supports. Their flat spans are bridges of about 2 mm.</li>
+      <li>Creeper and Tangle root on the rim as well as the band, so much of the vine hangs down into open air. They need supports inside the lattice, or a resin or powder printer.</li>
+      <li>Walls are 2.4 mm thick. The thinnest stems are 1.1 to 1.5 mm wide, about three passes of a 0.4 mm nozzle. Use at least three perimeters.</li>
+      <li>Open walls expose the battery pouch and wiring to dust and to anything poked through. None of these has been test-printed or run through a slicer.</li>
+      <li>The tray is 126 × 78 × 42 mm. It fits an Ultimaker S3 (230 × 190 × 200 mm) and a Bambu Lab P2S (256 mm cube).</li>
+      <li>Each mesh passed checks for closed edges, zero-area faces and being a single connected body. Regenerate with <code>enclosure/model.py</code>. Change a wall's number in <code>SEEDS</code> to grow a different pattern.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const SOLID = `<b>solid:</b> stems and leaves are rasterised at 0.2 mm exactly as grown, with no smoothing. Openings are traced 0.05 mm off the solid, and any under 1 mm² stay closed. A piece left unattached to the frame is dropped.`;
+const DESIGNS = [
+  { id: 'climber', name: 'Climber', kind: 'vine', rules: `<b>type:</b> space colonization
+Vines root on the bottom band and never turn downward, so every stem prints on the one below it.
+<b>start nodes:</b> one root per 13 mm along the bottom band
+<b>attractors:</b> one per 4.5 mm², uniform, up to 1.5 mm into the rim
+<b>step:</b> each attractor pulls its nearest node within R = 10 mm, counting only nodes below it
+<b>growth:</b> d = unit sum of a node's attractors plus jitter of ±0.45 per axis, clamped to 50° from vertical
+node → node, stem of 1.2 mm along d, unless within 0.8 mm of the panel edge or within 3 mm of a stem that is not close kin
+<b>graft:</b> a stem blocked by another vine joins it once, if that vine's node lies above and within 50° of vertical
+<b>kill:</b> an attractor within 3.3 mm of a new node is removed
+<b>tips:</b> a loose tip within 4 mm of the rim runs up into it. Otherwise it joins the nearest unrelated node above within 5.5 mm, or ends in a leaf.
+<b>leaf:</b> every 5th node of a chain, alternating sides, 48° off the stem. A 5.2 × 3 mm lens, left as it falls.
+<b>width:</b> 1.5 mm at a twig, plus 0.2 mm × √(tips carried − 1), up to 2.6 mm` },
+  { id: 'trellis', name: 'Trellis', kind: 'vine', rules: `<b>type:</b> parametric grammar
+Pairs of climbers lean left and right from each root and weave through each other.
+<b>start nodes:</b> one root per 11 mm along the bottom band. Each sends two shoots, one to each side, 25° to 42° from vertical.
+<b>growth:</b> each step the heading drifts by a normal 7° and is held between 18° and 48° on its own side. Stem of 1.2 mm along it.
+<b>turn:</b> a shoot that meets the panel edge or the port frame flips to the other side
+<b>branch:</b> each new node has a 2% chance to start a shoot leaning the other way
+<b>cross:</b> shoots ignore each other
+<b>stop:</b> at the rim
+<b>leaf:</b> every 12th node of a chain, alternating sides, 48° off the stem. A 4.6 × 2.7 mm lens, left as it falls.
+<b>width:</b> 1.4 mm, plus 0.2 mm × √(tips carried − 1), up to 2 mm` },
+  { id: 'creeper', name: 'Creeper', kind: 'tangle', rules: `<b>type:</b> space colonization
+The display's Creeper, rule for rule, at 0.87 mm per display pixel. Vines grow down from the rim as freely as up.
+<b>start nodes:</b> the four corners and the middles of the top and bottom edges, chain 0
+<b>phase 1 (frame):</b> one attractor per 30 mm² (40 px²), kept if within 14 mm (16 px) of an edge. R = 17.4 mm (20 px).
+<b>phase 2 (cover):</b> one attractor per 16.7 mm² (22 px²), kept if at least 2.6 mm (3 px) from any node. R = 20.9 mm (24 px).
+<b>step:</b> each attractor within R of its nearest node pulls on it
+<b>growth:</b> d = unit sum of a node's attractors plus jitter of ±0.45 per axis, then renormalized
+node → node, stem of 2.2 mm (2.5 px) along d, unless within 0.87 mm of the panel edge or 1.1 mm of another node
+<b>kill:</b> an attractor within 2.6 mm (3 px) of a new node is removed
+<b>stop:</b> no node can grow, no attractors remain, or 400 steps
+<b>leaf:</b> every 2nd node of a chain, alternating sides. Phase 1 gives a bud, a 2.6 mm dot. Phase 2 gives a 5.2 × 3 mm lens pointing straight out from the stem.
+<b>one change:</b> the display floats a bud 3 px from its stem. Here it sits 2 px out so it stays attached.
+<b>width:</b> 1.2 mm, plus 0.2 mm × √(tips carried − 1), up to 1.7 mm (2 px)` },
+  { id: 'tangle', name: 'Tangle', kind: 'tangle', rules: `<b>type:</b> space colonization, three layers
+Three bare creepers grown through one another. Each ignores the other two, so stems cross and pile up.
+<b>start nodes, per layer:</b> one root per 26 mm, alternating between the bottom band and the rim, plus one on each side edge
+<b>attractors, per layer:</b> one per 9 mm², uniform
+<b>step:</b> each attractor pulls its nearest node of the same layer within R = 14 mm
+<b>growth:</b> d = unit sum of a node's attractors plus jitter of ±0.65 per axis
+node → node, stem of 1.4 mm along d, unless within 0.8 mm of the panel edge or 0.7 mm of another node of the same layer
+<b>kill:</b> an attractor within 3.6 mm of a new node is removed
+<b>leaf:</b> none
+<b>width:</b> 1.2 mm, plus 0.2 mm × √(tips carried − 1), up to 2 mm` },
+  { id: 'net', name: 'Net', kind: 'mesh', rules: `<b>type:</b> closed venation, the looping form of space colonization (Runions et al., 2005)
+Veins meet at their attractors and close into cells.
+<b>start nodes:</b> one root per 10 mm on the bottom band and half as many on the rim
+<b>attractors:</b> one per 15 mm², uniform
+<b>step:</b> each attractor pulls every node in its relative neighbourhood within R = 12 mm. A node counts unless some other node is nearer to the attractor and also nearer to that node than the attractor is.
+<b>growth:</b> d = unit sum of a node's attractors plus jitter of ±0.3 per axis
+node → node, stem of 1.2 mm along d, unless within 0.6 mm of another node. Veins may run into the frame.
+<b>kill:</b> an attractor is removed only when every node it pulls has come within 1.5 mm. Those nodes are then joined at the attractor, which closes a cell. It gives up after 40 steps.
+<b>leaf:</b> none
+<b>width:</b> 1.3 mm, plus 0.2 mm × √(tips carried − 1), up to 2.2 mm` },
+  { id: 'web', name: 'Web', kind: 'mesh', rules: `<b>type:</b> closed venation, the looping form of space colonization (Runions et al., 2005)
+A finer mesh rooted on all four edges of each window.
+<b>start nodes:</b> one root per 8 mm on the bottom band and on the rim, and three on each side edge
+<b>attractors:</b> one per 8 mm², uniform
+<b>step:</b> each attractor pulls every node in its relative neighbourhood within R = 9 mm
+<b>growth:</b> d = unit sum of a node's attractors plus jitter of ±0.45 per axis
+node → node, stem of 1 mm along d, unless within 0.5 mm of another node. Veins may run into the frame.
+<b>kill:</b> an attractor is removed only when every node it pulls has come within 1.3 mm. Those nodes are then joined at the attractor. It gives up after 40 steps.
+<b>leaf:</b> none
+<b>width:</b> 1.1 mm, plus 0.2 mm × √(tips carried − 1), up to 1.6 mm` },
+  { id: 'thicket', name: 'Thicket', kind: 'mesh', rules: `<b>type:</b> closed venation, two layers
+Two coarse webs grown through each other. Neither knows the other is there.
+<b>each layer:</b> the Web rules with one attractor per 13 mm² and stems of 1.1 to 1.5 mm
+<b>cross:</b> the layers are simply overlaid, so veins cross at any angle and small cells appear where they do
+<b>leaf:</b> none` },
+];
+const BY_ID = Object.fromEntries(DESIGNS.map(d => [d.id, d]));
+const WALLS = { front: 'Front', back: 'Back', left: 'USB side', right: 'Far side' };
+
+(async function () {
+  const data = await fetch('model.json').then(r => r.json());
+  const { w: W, h: H, depth: DEPTH, face: FACE } = data.size;
+  const { corner: CORNER, band: BAND } = data.frame;
+  for (const s of data.designs) Object.assign(BY_ID[s.id], s);
+  const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const state = { design: BY_ID[location.hash.slice(1)] ? location.hash.slice(1) : 'web', walls: 'vine', face: 'off', board: 'none' };
+  const loaded = {};
+  const load = id => loaded[id] || (loaded[id] = fetch(`designs/${id}.json`).then(r => r.json()));
+
+  function verdict(d) {
+    if (d.hanging < 1) return ['ok', 'Prints without supports'];
+    if (d.hanging <= 3) return ['warn', 'Supports optional'];
+    return ['bad', 'Needs supports'];
+  }
+
+  // ---- flat walls ----
+  function wallSvg(panels, name, caption) {
+    const p = panels[name];
+    const width = p.w + 2 * CORNER;
+    const y = v => (DEPTH - BAND - v).toFixed(2);
+    // Seen from outside, the back and USB walls run right to left.
+    const x = along => (name === 'back' || name === 'left' ? width - along : along).toFixed(2);
+    const paths = p.holes.map(loop => 'M' + loop.map(([u, v]) => `${x(u + CORNER)} ${y(v)}`).join('L') + 'Z').join('');
+    let port = '';
+    if (name === 'left') {
+      const [pw, ph] = data.bay.port;
+      port = `<rect class="gap" x="${width - data.bay.y - pw / 2}" y="${DEPTH - data.bay.portZ - ph / 2}" width="${pw}" height="${ph}" rx="2"/>`;
+    }
+    const svg = `<svg viewBox="0 0 ${width} ${DEPTH}" role="img" aria-label="${WALLS[name]} wall pattern">
+      <rect class="wall" width="${width}" height="${DEPTH}" rx="1.5"/><path class="gap" d="${paths}"/>${port}</svg>`;
+    if (!caption) return svg;
+    return `<figure style="flex: 0 1 ${(100 * width / W).toFixed(2)}%">${svg}
+      <figcaption><b>${WALLS[name]}</b> · ${width} × ${DEPTH} mm · ${Math.round(p.open * 100)}% open · ${p.holes.length} openings</figcaption></figure>`;
+  }
+
+  // ---- picker ----
+  const picker = document.getElementById('picker');
+  picker.innerHTML = DESIGNS.map(d => {
+    const [tone, words] = verdict(d);
+    return `<button type="button" class="pick" data-id="${d.id}" aria-pressed="false">
+      <span class="name">${d.name}<span class="kind">${d.kind}</span></span>
+      <span class="thumb"><svg viewBox="0 0 ${W} ${DEPTH}" aria-hidden="true"><rect class="wall" width="${W}" height="${DEPTH}" rx="1.5"/></svg></span>
+      <span class="chip ${tone}">${words}</span></button>`;
+  }).join('');
+  for (const d of DESIGNS) {
+    load(d.id).then(design => {
+      picker.querySelector(`[data-id="${d.id}"] .thumb`).innerHTML = wallSvg(design.panels, 'front', false);
+    });
+  }
+  picker.addEventListener('click', event => {
+    const button = event.target.closest('.pick');
+    if (button) choose(button.dataset.id);
+  });
+
+  // ---- 3D view ----
+  const canvas = document.getElementById('view');
+  let three = null;
+  try {
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, 1.6, 1, 2000);
+    const controls = new THREE.OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.minDistance = 60; controls.maxDistance = 600;
+    controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    controls.autoRotateSpeed = 0.7;
+    canvas.addEventListener('pointerdown', () => { controls.autoRotate = false; });
+    canvas.addEventListener('wheel', () => { controls.autoRotate = false; }, { passive: true });
+    const home = () => { camera.position.set(-150, 135, 185); controls.target.set(0, -2, 0); controls.update(); };
+    home();
+    document.getElementById('reset').addEventListener('click', home);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 0.85));
+    const key = new THREE.DirectionalLight(0xffffff, 0.75); key.position.set(-120, 220, 160); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.3); fill.position.set(160, 60, -140); scene.add(fill);
+
+    // Blender is z-up. Rotate into three's y-up and centre the tray on the origin.
+    const root = new THREE.Group();
+    root.rotation.x = -Math.PI / 2;
+    root.position.set(-W / 2, -DEPTH / 2, H / 2);
+    scene.add(root);
+
+    const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+    const plastic = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.75, metalness: 0.05 });
+    const part = d => {
+      const raw = new Uint16Array(bytes(d.pos).buffer);
+      const pos = new Float32Array(raw.length);
+      for (let i = 0; i < raw.length; i++) pos[i] = raw[i] * data.scale;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.idx).buffer), 1));
+      const mesh = new THREE.Mesh(geometry, plastic);
+      root.add(mesh);
+      return mesh;
+    };
+    const solid = part(data.solid), face = part(data.face);
+    // The faceplate is modelled exterior-down. Turn it over onto the rim.
+    face.rotation.x = Math.PI;
+    face.position.set(0, H, DEPTH + FACE);
+
+    const block = (x, y, z, sx, sy, sz, color, parent) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+      mesh.position.set(x + sx / 2, y + sy / 2, z + sz / 2);
+      parent.add(mesh);
+    };
+    // Both boards hang component side down from the standoffs. bay.deck is the board's underside.
+    const bay = data.bay, edge = bay.y - 11.43, under = bay.deck, top = bay.deck + 1.6;
+    const feather = new THREE.Group(), boost = new THREE.Group();
+    const socket = parent => block(bay.x + 6.9, edge + 0.3, under - 5.6, 8, 6.2, 5.6, 0x2a2a2a, parent);   // JST battery socket
+    block(bay.x, edge, under, 50.8, 22.86, 1.6, 0x20242a, feather);
+    block(bay.x - 1.2, bay.y - 4.47, under - 3.2, 7.3, 8.94, 3.2, 0xb9bec4, feather);      // USB-C shell
+    block(bay.x + 30.4, bay.y - 7.7, under - 2.4, 20.4, 15.4, 2.4, 0x8d949c, feather);     // ESP32-S2 module
+    socket(feather);
+    for (const [from, length, row] of [[5.08, 40.64, 21.59], [15.24, 30.48, 1.27]]) {      // header rows, pins up
+      block(bay.x + from, edge + row - 1.27, top, length, 2.54, 2.5, 0x111111, feather);
+      block(bay.x + from, edge + row - 0.32, top + 2.5, length, 0.64, 6, 0xc9a227, feather);
+    }
+    block(bay.x, edge, under, 36.07, 22.86, 1.6, 0x1f4f8f, boost);
+    block(bay.x - 0.6, bay.y - 3.75, under - 2.6, 5.6, 7.5, 2.6, 0xb9bec4, boost);         // micro-USB shell
+    socket(boost);
+    root.add(feather, boost);
+
+    const meshes = {};
+    three = {
+      show(id, design) { meshes[id] = meshes[id] || part(design.mesh); this.apply(); },
+      apply() {
+        for (const [id, mesh] of Object.entries(meshes)) mesh.visible = state.walls === 'vine' && id === state.design;
+        solid.visible = state.walls === 'solid';
+        face.visible = state.face === 'on';
+        feather.visible = state.board === 'feather';
+        boost.visible = state.board === 'boost';
+        plastic.color.set(token('--filament'));
+      },
+    };
+    three.apply();
+    new MutationObserver(() => three.apply()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => three.apply());
+    const resize = () => {
+      const { clientWidth, clientHeight } = canvas;
+      renderer.setSize(clientWidth, clientHeight, false);
+      camera.aspect = clientWidth / clientHeight;
+      camera.updateProjectionMatrix();
+    };
+    new ResizeObserver(resize).observe(canvas);
+    resize();
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  } catch (error) {
+    canvas.hidden = true; document.getElementById('fail').hidden = false;
+  }
+
+  for (const seg of document.querySelectorAll('.seg')) {
+    seg.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      state[seg.dataset.set] = button.dataset.v;
+      for (const b of seg.children) b.setAttribute('aria-pressed', b === button);
+      if (three) three.apply();
+    });
+  }
+
+  // ---- one design on the page ----
+  async function choose(id) {
+    state.design = id;
+    const d = BY_ID[id];
+    for (const b of picker.children) b.setAttribute('aria-pressed', b.dataset.id === id);
+    document.getElementById('wallsName').textContent = d.name;
+    document.getElementById('wallsTitle').textContent = `${d.name}: the four walls, laid flat`;
+    document.getElementById('rulesTitle').textContent = `${d.name}: growth rules`;
+    document.getElementById('rules').innerHTML = d.rules + '\n' + SOLID;
+    const [tone, words] = verdict(d);
+    const facts = [
+      ['Lattice open area', Math.round(100 * d.open) + '%'],
+      ['Openings', d.openings],
+      ['Solid left hanging', Math.round(100 * d.unsupported) + '%'],
+      ['Tallest hanging piece', d.hanging.toFixed(1) + ' mm'],
+      ['Overhang check', `<span class="chip ${tone}">${words}</span>`, true],
+      ['Triangles', d.tris.toLocaleString('en-US')],
+      ['File', `tray-${id}.stl`, true],
+    ];
+    document.getElementById('facts').innerHTML = facts.map(([k, v, small]) => `<div><dt>${k}</dt><dd${small ? ' class="small"' : ''}>${v}</dd></div>`).join('');
+    try { history.replaceState(null, '', '#' + id); } catch (error) { /* the frame may refuse */ }
+    const design = await load(id);
+    if (state.design !== id) return;
+    const wall = name => wallSvg(design.panels, name, true);
+    document.getElementById('walls').innerHTML =
+      `<div class="pair">${wall('front')}</div><div class="pair">${wall('back')}</div><div class="pair">${wall('left')}${wall('right')}</div>`;
+    if (three) three.show(id, design);
+  }
+  addEventListener('hashchange', () => { const id = location.hash.slice(1); if (BY_ID[id] && id !== state.design) choose(id); });
+  choose(state.design);
+})();
+</script>
+</body>
+</html>

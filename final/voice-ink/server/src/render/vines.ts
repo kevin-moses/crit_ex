@@ -15,7 +15,6 @@ export type Segment = Piece & (
 
 const PAD = 6;
 const GAP = 3;
-const AROUND = 0.4;
 const STRIDE = Math.ceil(PANEL.width / 8);
 type Point = [x: number, y: number];
 
@@ -121,33 +120,6 @@ function rng(seed: number): () => number {
   };
 }
 
-// One sample per pixel along the rounded frame, starting at the bottom right.
-function framePath(inset: number, radius: number): Point[] {
-  const left = PAD + inset, right = PANEL.width - 1 - left;
-  const top = PAD + inset, bottom = PANEL.height - 1 - top;
-  const points: Point[] = [];
-  function line(ax: number, ay: number, bx: number, by: number) {
-    const n = Math.ceil(Math.hypot(bx - ax, by - ay));
-    for (let i = 0; i < n; i++) points.push([ax + (bx - ax) * i / n, ay + (by - ay) * i / n]);
-  }
-  function arc(cx: number, cy: number, start: number, end: number) {
-    const n = Math.ceil(Math.abs(end - start) * radius);
-    for (let i = 0; i < n; i++) {
-      const angle = start + (end - start) * i / n;
-      points.push([cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius]);
-    }
-  }
-  line(right, bottom - radius, right, top + radius);
-  arc(right - radius, top + radius, 0, -Math.PI / 2);
-  line(right - radius, top, left + radius, top);
-  arc(left + radius, top + radius, -Math.PI / 2, -Math.PI);
-  line(left, top + radius, left, bottom - radius);
-  arc(left + radius, bottom - radius, Math.PI, Math.PI / 2);
-  line(left + radius, bottom, right - radius, bottom);
-  arc(right - radius, bottom - radius, Math.PI / 2, 0);
-  return points;
-}
-
 type Tendril = {
   x: number; y: number; heading: number; pull: number; parent: number;
   start: number; length: number; order: number;
@@ -191,96 +163,110 @@ function tendril(random: () => number, vines: Segment[], { x, y, heading, pull, 
   }
 }
 
+function turnTo(heading: number, target: number, rate: number): number {
+  return heading + Math.atan2(Math.sin(target - heading), Math.cos(target - heading)) * rate;
+}
+
+type Anchor = { x: number; y: number; heading: number; parent: number; born: number };
+type Shoot = {
+  x: number; y: number; heading: number; parent: number; start: number; stepTime: number;
+  length: number; order: number; steer: (heading: number, x: number, y: number) => number; anchors?: Anchor[];
+};
+
+// Like a tendril, but a shoot can start beyond the panel edge, and stray up to four steps past it once inside.
+// The part beyond the edge is all born at start, so a shoot shows at the edge from its first day.
+// steer() sets its course. Order-0 points inside the panel become anchors for later tendrils.
+function shoot(random: () => number, vines: Segment[], o: Shoot): void {
+  let { x, y, heading, parent } = o;
+  let side = random() < 0.5 ? 1 : -1;
+  let nextLeaf = 2 + Math.floor(random() * 2), nextFork = 4 + random() * 4;
+  const phase = random() * 6.28, wobble = 0.18 + random() * 0.2;
+  let entered = inBox(Math.round(x), Math.round(y)), born = o.start, outside = 0, grown = 0;
+  for (let step = 0; step * 3 < o.length; step++) {
+    heading += wobble * Math.sin(step / 3.2 + phase) * 0.5 + (random() - 0.5) * 0.25;
+    heading = o.steer(heading, x, y);
+    const nx = x + Math.cos(heading) * 3, ny = y + Math.sin(heading) * 3;
+    const inside = inBox(Math.round(nx), Math.round(ny));
+    outside = inside ? 0 : outside + 1;
+    if (entered && outside > 4) break;
+    if (!entered && step > 16) return;
+    entered ||= inside;
+    born = Math.min(1, o.start + grown * o.stepTime);
+    if (entered) grown++;
+    vines.push({ kind: 'stem', x0: x, y0: y, x1: nx, y1: ny, parent, born, maxWidth: o.order ? 1 : 3, over: true });
+    parent = vines.length - 1;
+    x = nx;
+    y = ny;
+    if (!inside) continue;
+    if (!o.order) o.anchors?.push({ x, y, heading, parent, born });
+
+    if (step >= nextLeaf) {
+      nextLeaf = step + (o.order ? 2 : 3) + Math.floor(random() * 2);
+      side = -side;
+      const angle = heading + side * 1.2;
+      vines.push({
+        kind: 'leaf', x: x + Math.cos(angle) * 3, y: y + Math.sin(angle) * 3,
+        glyph: !o.order && random() < 0.3 ? 'bud' : IVY[Math.floor(random() * IVY.length)],
+        parent, born: Math.min(1, born + o.stepTime * 0.6), over: true,
+      });
+    }
+    if (step >= nextFork && o.order < 2) {
+      nextFork = step + 5 + random() * 6;
+      if (random() < 0.5) {
+        const course = heading + (random() < 0.5 ? 1 : -1) * (0.7 + random() * 0.5);
+        shoot(random, vines, {
+          x, y, heading: course, parent, start: born + o.stepTime * 2, stepTime: 0.0085,
+          length: Math.max(18, (o.length - step * 3) * 0.5), order: o.order + 1, steer: h => turnTo(h, course, 0.03),
+        });
+      }
+    }
+  }
+  if (o.order && entered && random() < 0.4) {
+    vines.push({
+      kind: 'leaf', x: x + Math.cos(heading) * 3, y: y + Math.sin(heading) * 3,
+      glyph: 'blossom', parent, born: Math.min(1, born + 0.08), over: true,
+    });
+  }
+}
+
+// Pairs of shoots grow in from past the top and bottom edges, coil around each other where they meet
+// at the middle, then run sideways. Tendrils leave the shoots later, so the cover thickens until FULL.
 export function growVines(seed: number): readonly Segment[] {
   const random = rng(seed);
-  const path = framePath(4, 9);
-  const half = Math.floor(path.length / 2);
-  const phase1 = random() * 6.28, phase2 = random() * 6.28;
-  const cx = PANEL.width / 2, cy = PANEL.height / 2;
   const vines: Segment[] = [];
-  const anchors: { x: number; y: number; nx: number; ny: number; parent: number }[] = [];
-
-  function position(distance: number, direction: 1 | -1) {
-    const index = (s: number) => (s * direction + path.length) % path.length;
-    const [x, y] = path[index(distance)];
-    const [nextX, nextY] = path[index(distance + 1)];
-    const dx = nextX - x, dy = nextY - y;
-    const length = Math.hypot(dx, dy) || 1;
-    const tx = dx / length, ty = dy / length;
-    let nx = -ty, ny = tx;
-    if ((cx - x) * nx + (cy - y) * ny < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-    const wave = 1.6 * Math.sin(distance / 6.5 + phase1) + 0.6 * Math.sin(distance / 15 + phase2);
-    return { x: x + nx * wave, y: y + ny * wave, nx, ny, tx, ty };
-  }
-
-  // Two shoots follow opposite halves of the frame, with buds and short spurs.
-  for (const direction of [1, -1] as const) {
-    let parent = -1, nextLeaf = 6, nextSpur = 12 + random() * 10, side = 1;
-    let previous = position(0, direction);
-    for (let s = 3; s <= half; s += 3) {
-      const p = position(s, direction);
-      const born = (s / half) * AROUND;
-      vines.push({
-        kind: 'stem', x0: previous.x, y0: previous.y, x1: p.x, y1: p.y,
-        parent, born, maxWidth: 3, over: false,
+  const anchors: Anchor[] = [];
+  const pairs = 2 + (random() < 0.4 ? 1 : 0);
+  for (let i = 0; i < pairs; i++) {
+    const mx = PANEL.width * (i + 0.5) / pairs + (random() - 0.5) * 40;
+    const my = PANEL.height / 2 + (random() - 0.5) * 10;
+    const runs = random() < 0.5 ? 1 : -1;
+    for (const from of [-1, 1] as const) {
+      const coil = 12 + Math.floor(random() * 8), spin = -from * runs;
+      let phase: 'in' | 'coil' | 'run' = 'in', coiled = 0;
+      const steer = (heading: number, x: number, y: number) => {
+        if (phase === 'in') {
+          if (Math.hypot(mx - x, my - y) >= 9) return turnTo(heading, Math.atan2(my - y, mx - x), 0.1);
+          phase = 'coil';
+        }
+        if (phase === 'coil') {
+          if (++coiled <= coil) return heading + spin * 0.42;
+          phase = 'run';
+        }
+        return turnTo(heading, from * runs > 0 ? 0 : Math.PI, 0.07);
+      };
+      shoot(random, vines, {
+        x: mx + (random() - 0.5) * 70, y: from < 0 ? -6 : PANEL.height + 5,
+        heading: from * -Math.PI / 2, parent: -1, start: 0.002 + random() * 0.04, stepTime: 0.0065,
+        length: PANEL.height / 2 + coil * 3 + 80 + random() * 40, order: 0, anchors, steer,
       });
-      parent = vines.length - 1;
-      previous = p;
-      anchors.push({ x: p.x, y: p.y, nx: p.nx, ny: p.ny, parent });
-
-      if (s >= nextLeaf) {
-        nextLeaf = s + 5 + random() * 5;
-        side = -side;
-        const reach = side > 0 ? 3 : 2;
-        vines.push({
-          kind: 'leaf', x: p.x + p.nx * side * reach + p.tx, y: p.y + p.ny * side * reach + p.ty,
-          parent, born: born + 0.006, glyph: 'bud', over: false,
-        });
-      }
-      if (s < nextSpur) continue;
-      nextSpur = s + 14 + random() * 12;
-      const lean = (random() < 0.5 ? 1 : -1) * (0.5 + random() * 0.35);
-      const steps = 2 + Math.floor(random() * 3);
-      let x = p.x, y = p.y, angle = Math.atan2(p.ny, p.nx) + lean, spurParent = parent;
-      for (let k = 0; k < steps; k++) {
-        const nx = x + Math.cos(angle) * 2.6, ny = y + Math.sin(angle) * 2.6;
-        vines.push({
-          kind: 'stem', x0: x, y0: y, x1: nx, y1: ny, parent: spurParent,
-          born: born + 0.008 + k * 0.004, maxWidth: 1, over: false,
-        });
-        spurParent = vines.length - 1;
-        x = nx;
-        y = ny;
-        angle -= lean * 0.35;
-      }
-      vines.push({ kind: 'leaf', x, y, parent: spurParent, born: born + 0.008 + steps * 0.004, glyph: 'bud', over: false });
-      if (random() < 0.45) {
-        vines.push({
-          kind: 'leaf', x: x + Math.cos(angle) * 3, y: y + Math.sin(angle) * 3,
-          parent: spurParent, born: born + 0.14, glyph: 'blossom', over: false,
-        });
-      }
     }
-  }
-
-  // Leaves fill the outer edge. Tendrils grow inward from points along the frame.
-  for (const a of anchors) {
-    if (random() < 0.5) continue;
-    const born = AROUND + (1 - AROUND) * (0.25 + 0.7 * random());
-    vines.push({
-      kind: 'leaf', x: a.x - a.nx * 3, y: a.y - a.ny * 3, parent: a.parent,
-      born, glyph: IVY[Math.floor(random() * IVY.length)], over: true,
-    });
   }
   for (let i = Math.floor(random() * 3); i < anchors.length; i += 3 + Math.floor(random() * 4)) {
     const a = anchors[i];
-    const start = AROUND + (1 - AROUND) * (0.02 + 0.6 * random());
+    const heading = a.heading + (random() < 0.5 ? 1 : -1) * (Math.PI / 2 + (random() - 0.5) * 0.9);
     tendril(random, vines, {
-      x: a.x, y: a.y, heading: Math.atan2(a.ny, a.nx) + (random() - 0.5) * 0.9,
-      parent: a.parent, start, length: 70 + random() * 90, pull: Math.atan2(cy - a.y, cx - a.x), order: 0,
+      x: a.x, y: a.y, heading, pull: heading, parent: a.parent,
+      start: a.born + 0.03 + random() * Math.max(0.05, 0.72 - a.born), length: 70 + random() * 90, order: 0,
     });
   }
   return vines;
