@@ -4,32 +4,26 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PANEL } from '../src/domain.ts';
 import { inkAt } from './pixels.ts';
 import { previewCards } from '../scripts/preview.ts';
-import { bitsToPng, FONT, layoutCard, packMono, renderFrame } from '../src/render/frame.ts';
+import { bitsToPng, layoutCard, renderFrame } from '../src/render/frame.ts';
+import { drawText, textWidth } from '../src/render/text.ts';
 import { DRAFT_FOOTER } from '../src/screen.ts';
 
 const cards = previewCards();
 const ctx = createCanvas(296, 128).getContext('2d');
 
-test('packed bits start at the high bit of each padded row', () => {
-  const rgba = new Uint8ClampedArray(10 * 2 * 4).fill(255);
-  rgba.fill(0, 0, 3);
-  rgba.fill(0, 19 * 4, 19 * 4 + 3);
-  assert.deepEqual([...packMono(rgba, 10, 2)], [0x80, 0, 0, 0x40]);
-});
-
 const cases = [
-  ['idle', 'text', 20, 2], ['group', 'text', 20, 2], ['hi', 'text', 20, 1], ['miss', 'text', 20, 2],
-  ['onway', 'text', 20, 2], ['milk', 'text', 20, 2], ['rain', 'text', 20, 3],
-  ['landed', 'text', 20, 4], ['house', 'text', 20, 3], ['bakery', 'text', 16, 5],
-  ['ramble', 'text', 14, 7], ['huge', 'cut', 14, 7], ['longword', 'text', 20, 3],
-  ['error', 'text', 20, 2],
+  ['idle', 'text', 2, 2], ['group', 'text', 2, 3], ['hi', 'text', 2, 1], ['miss', 'text', 2, 2],
+  ['onway', 'text', 2, 2], ['milk', 'text', 2, 3], ['rain', 'text', 2, 3],
+  ['landed', 'text', 1, 3], ['house', 'text', 2, 3], ['bakery', 'text', 1, 4],
+  ['ramble', 'text', 1, 6], ['huge', 'cut', 1, 9], ['longword', 'text', 2, 3],
+  ['error', 'text', 2, 2],
 ] as const;
 
-for (const [name, fit, size, count] of cases) {
+for (const [name, fit, scale, count] of cases) {
   test(`layout, ink and margins for ${name}`, () => {
     const card = cards.get(name)!;
-    const layout = layoutCard(ctx, card.text);
-    assert.deepEqual([layout.fit, layout.size, layout.lines.length], [fit, size, count]);
+    const layout = layoutCard(card.text);
+    assert.deepEqual([layout.fit, layout.scale, layout.lines.length], [fit, scale, count]);
     if (fit === 'cut') assert.match(layout.lines.at(-1)!, /…$/);
     const bits = renderFrame(card);
     assert.equal(bits.length, 4736);
@@ -43,22 +37,16 @@ for (const [name, fit, size, count] of cases) {
 }
 
 test('a draft keeps the whole confirmation hint on one line below the note', () => {
-  ctx.font = `14px ${FONT}`;
-  assert.ok(ctx.measureText(DRAFT_FOOTER).width <= 284);
-  for (const [name, fit, size, count] of [['draft', 'text', 20, 2], ['draft-ramble', 'cut', 14, 6]] as const) {
+  const width = textWidth(DRAFT_FOOTER, 1);
+  assert.ok(width <= 284);
+  const expected = new Uint8Array(4736);
+  drawText(expected, DRAFT_FOOTER, 6 + Math.floor((284 - width) / 2), 109, 1, { x: 6, y: 6, w: 284, h: 116 });
+  for (const [name, fit, scale, count] of [['draft', 'text', 2, 2], ['draft-ramble', 'text', 1, 6]] as const) {
     const card = cards.get(name)!;
-    const layout = layoutCard(ctx, card.text, 98);
-    assert.deepEqual([layout.fit, layout.size, layout.lines.length], [fit, size, count], name);
+    const layout = layoutCard(card.text, 101);
+    assert.deepEqual([layout.fit, layout.scale, layout.lines.length], [fit, scale, count], name);
     const bits = renderFrame({ ...card, growth: { ...card.growth, iteration: 0 } });
-    const hint = createCanvas(296, 128).getContext('2d');
-    hint.fillStyle = '#fff';
-    hint.fillRect(0, 0, 296, 128);
-    hint.font = `14px ${FONT}`;
-    hint.fillStyle = '#000';
-    hint.textBaseline = 'top';
-    hint.fillText(DRAFT_FOOTER, 6 + Math.floor((284 - Math.ceil(hint.measureText(DRAFT_FOOTER).width)) / 2), 106);
-    const expected = packMono(hint.getImageData(0, 0, 296, 128).data, 296, 128);
-    for (let y = 104; y < 122; y++) {
+    for (let y = 107; y < 122; y++) {
       for (let x = 0; x < 296; x++) assert.equal(inkAt(bits, x, y), inkAt(expected, x, y), `${name} hint at ${x},${y}`);
     }
     const inkRows = (from: number, to: number) => {
@@ -66,7 +54,7 @@ test('a draft keeps the whole confirmation hint on one line below the note', () 
       for (let y = from; y < to; y++) if (Array.from({ length: 296 }, (_, x) => inkAt(bits, x, y)).some(Boolean)) rows++;
       return rows;
     };
-    assert.ok(inkRows(106, 122) >= 6, `${name} footer`);
+    assert.ok(inkRows(107, 122) >= 6, `${name} footer`);
     assert.equal(inkRows(122, 128), 0, name);
     assert.equal(inkRows(0, 6), 0, name);
   }

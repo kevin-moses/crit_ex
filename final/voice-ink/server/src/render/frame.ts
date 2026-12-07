@@ -1,76 +1,58 @@
-import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
-import { PANEL, type Card } from '../domain.ts';
+import { createCanvas } from '@napi-rs/canvas';
+import { FRAME_BYTES, PANEL, type Card } from '../domain.ts';
 import { FULL } from '../growth.ts';
-import { drawVines, growVines } from './vines.ts';
-import { ellipsize, FONT, layoutText } from './text.ts';
+import { drawVines, growVines, type Rect } from './vines.ts';
+import { CELL, drawText, ellipsize, layoutText, textWidth, type Scale } from './text.ts';
 
-export { FONT };
 const PAD = 6;
 const WIDTH = PANEL.width - 2 * PAD;
 const HEIGHT = PANEL.height - 2 * PAD;
-const TEXT_SIZES = [20, 16, 14] as const;
-export type TextSize = typeof TEXT_SIZES[number];
-const LINE_HEIGHT = { 20: 24, 16: 19, 14: 16 } satisfies Record<TextSize, number>;
-const FOOTER = { size: 14, height: 18 } as const;
-export type CardLayout = { fit: 'text' | 'cut'; size: TextSize; lines: readonly string[] };
+const BOX = { x: PAD, y: PAD, w: WIDTH, h: HEIGHT };
+// Creep's 11 px cell, doubled first. Each line adds a little leading below its cell.
+const TEXT_SCALES = [2, 1] as const satisfies readonly Scale[];
+const LINE_HEIGHT = { 2: 24, 1: 12 } satisfies Record<Scale, number>;
+const FOOTER = { scale: 1, height: CELL + 4 } as const;
+export type CardLayout = { fit: 'text' | 'cut'; scale: Scale; lines: readonly string[] };
 
-export function layoutCard(ctx: SKRSContext2D, text: string, height: number = HEIGHT): CardLayout {
-  for (const size of TEXT_SIZES) {
-    const { lines } = layoutText(ctx, text, size, WIDTH);
-    const maxLines = Math.floor(height / LINE_HEIGHT[size]);
-    if (lines.length <= maxLines) return { fit: 'text', size, lines };
-    if (size === 14) return { fit: 'cut', size, lines: ellipsize(ctx, lines, size, maxLines, WIDTH) };
+export function layoutCard(text: string, height: number = HEIGHT): CardLayout {
+  for (const scale of TEXT_SCALES) {
+    const lines = layoutText(text, scale, WIDTH);
+    const maxLines = Math.floor(height / LINE_HEIGHT[scale]);
+    if (lines.length <= maxLines) return { fit: 'text', scale, lines };
+    if (scale === 1) return { fit: 'cut', scale, lines: ellipsize(lines, scale, maxLines, WIDTH) };
   }
-  throw new Error('No text sizes configured');
+  throw new Error('No text scales configured');
 }
 
-export function renderFrame(card: Card): Uint8Array {
-  const { width, height } = PANEL;
-  const ctx = createCanvas(width, height).getContext('2d');
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, width, height);
+// The note's own pixels, and the boxes the vines keep clear of.
+export function drawNote(card: Card): { bits: Uint8Array; keepOut: Rect[] } {
+  const bits = new Uint8Array(FRAME_BYTES);
   const bodyHeight = card.footer ? HEIGHT - FOOTER.height : HEIGHT;
-  const layout = layoutCard(ctx, card.text, bodyHeight);
-  ctx.beginPath();
-  ctx.rect(PAD, PAD, WIDTH, HEIGHT);
-  ctx.clip();
-  ctx.font = `${layout.size}px ${FONT}`;
-  ctx.fillStyle = '#000';
-  ctx.textBaseline = 'top';
-  const lineHeight = LINE_HEIGHT[layout.size];
+  const layout = layoutCard(card.text, bodyHeight);
+  const lineHeight = LINE_HEIGHT[layout.scale];
+  const lead = Math.floor((lineHeight - CELL * layout.scale) / 2);
   const top = PAD + Math.floor((bodyHeight - layout.lines.length * lineHeight) / 2);
   const keepOut = layout.lines.map((line, i) => {
     const y = top + i * lineHeight;
-    ctx.fillText(line, PAD, y);
-    return { x: PAD, y, w: Math.ceil(ctx.measureText(line).width), h: lineHeight };
+    drawText(bits, line, PAD, y + lead, layout.scale, BOX);
+    return { x: PAD, y, w: textWidth(line, layout.scale), h: lineHeight };
   });
   if (card.footer) {
-    ctx.font = `${FOOTER.size}px ${FONT}`;
     // The font is monospaced, so a footer that fits keeps its spaces as columns.
-    const line = ctx.measureText(card.footer).width <= WIDTH ? card.footer
-      : ellipsize(ctx, layoutText(ctx, card.footer, FOOTER.size, WIDTH).lines, FOOTER.size, 1, WIDTH)[0];
-    const w = Math.ceil(ctx.measureText(line).width);
+    const line = textWidth(card.footer, FOOTER.scale) <= WIDTH ? card.footer
+      : ellipsize(layoutText(card.footer, FOOTER.scale, WIDTH), FOOTER.scale, 1, WIDTH)[0];
+    const w = textWidth(line, FOOTER.scale);
     const x = PAD + Math.floor((WIDTH - w) / 2);
     const band = PAD + HEIGHT - FOOTER.height;
-    ctx.fillText(line, x, band + 2);
+    drawText(bits, line, x, band + 2, FOOTER.scale, BOX);
     keepOut.push({ x, y: band, w, h: FOOTER.height });
   }
-  const bits = packMono(ctx.getImageData(0, 0, width, height).data, width, height);
-  drawVines(bits, growVines(card.growth.seed), card.growth.iteration / FULL, keepOut);
-  return bits;
+  return { bits, keepOut };
 }
 
-export function packMono(rgba: Uint8ClampedArray, width: number, height: number): Uint8Array {
-  const stride = Math.ceil(width / 8);
-  const bits = new Uint8Array(stride * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      if (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2] < 128) {
-        bits[y * stride + (x >> 3)] |= 0x80 >> (x % 8);
-      }
-    }
-  }
+export function renderFrame(card: Card): Uint8Array {
+  const { bits, keepOut } = drawNote(card);
+  drawVines(bits, growVines(card.growth.seed), card.growth.iteration / FULL, keepOut);
   return bits;
 }
 

@@ -14,7 +14,7 @@ After you release the button, the board shows the transcript for confirmation. P
 
 If two notes arrive between wakes, the next wake shows the newer one. The history endpoint retains both.
 
-The renderer tries 20, 16, and 14 px text. If seven lines at 14 px cannot hold the note, the last line ends with an ellipsis. The history endpoint retains the full transcript.
+The renderer sets text in [Creep](https://github.com/romeovs/creep), an 11 px bitmap font, and copies its glyph pixels straight into the frame. It tries the font doubled to 22 px first, then 11 px. If nine lines at 11 px cannot hold the note, the last line ends with an ellipsis. The history endpoint retains the full transcript.
 
 ## The vines
 
