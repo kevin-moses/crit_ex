@@ -6,11 +6,11 @@ After you release the button, the board shows the transcript for confirmation. P
 
 | When | What appears on the board |
 | --- | --- |
-| Daily wake or power-on | The newest note from any peer, for example `Ben: On my way`. Before the first note, an invitation to hold the button that names each peer. |
+| Daily wake or power-on | The newest note between you and your peers, whoever sent it, for example `Ben: On my way`. Before the first note, an invitation to hold the button that names each peer. |
 | Transcribed recording | Your note as the first peer in your `peers` list will display it, above `(o) SEND` on the left and `(o)(o) CANCEL` on the right. Each `(o)` is one press. No peer sees it yet. |
-| Confirmed send | Your own note, exactly as the first peer in your `peers` list will display it. It stays until the next wake or send. |
+| Confirmed send | Your own note, under your own vines. It stays until a newer note arrives. |
 | Cancelled draft | The screen from before the recording. |
-| Failed recording or expired draft | A retry notice. The next daily wake restores the newest note from a peer. |
+| Failed recording or expired draft | A retry notice. The next daily wake restores the newest note. |
 
 If two notes arrive between wakes, the next wake shows the newer one. The history endpoint retains both.
 
@@ -22,7 +22,9 @@ Each board starts with a small shoot at iteration 2. After the first note, every
 
 The first note on a local day keeps half the growth above 2, rounded down. After a month of silence, a note brings the vines from 30 to 16. A note the next day brings them to 9. More notes on the same day leave the vines at that day's level. To make a note clear the vines back to 2, set `KEEP` to `0` in `server/src/growth.ts`.
 
-Each board uses its own `timeZone`. A note counts immediately, and a completed silent day shows at the next morning's wake. When the boards count a note on different dates, their iterations can differ. The vine shape depends on the board and its peers, so a hub board and each of its peers grow different vines. A successful send shows the first peer's view. The board uses its existing firmware to draw each 4,736-byte frame.
+A flash, reset, or power-on of any board restarts the vines for that board and its peers at 25 silent days, which is iteration 27. Notes from before the reset stop counting. The next note keeps half, so the vines drop to iteration 14, or 12 silent days. To change the starting point, set `RESET_DAYS` in `server/src/growth.ts`. The reset is stored with the notes in `data/messages.jsonl`, so it survives a server restart.
+
+Each board uses its own `timeZone`. A note counts immediately, and a completed silent day shows at the next morning's wake. When the boards count a note on different dates, their iterations can differ. The vine shape depends on the board and its peers, so a hub board and each of its peers grow different vines. A draft shows the first peer's view, and a successful send shows the sender's own. The board uses its existing firmware to draw each 4,736-byte frame.
 
 ## Run the server
 
@@ -51,6 +53,7 @@ Relative paths resolve from the server working directory.
 | `DEEPGRAM_API_KEY` | Required for Deepgram Nova-3. |
 | `PORT` | `3000` |
 | `DEVICES_FILE` | `devices.json` |
+| `DEVICES_JSON` | The contents of a device file. When set, the server ignores `DEVICES_FILE`. Use it on hosts such as Railway, where the gitignored `devices.json` is absent. |
 | `DATA_DIR` | `data` |
 | `CARTESIA_VOICE_ID` | Simulator voice for `--say`. Defaults to `db6b0ed5-d5d3-463d-ae85-518a07d3c2b4`. |
 
@@ -188,9 +191,64 @@ arduino-cli compile --upload -p "$PORT" --fqbn esp32:esp32:esp32s3:PSRAM=opi,Fla
 arduino-cli monitor -p "$PORT" -c baudrate=115200
 ```
 
-At startup, the board fetches `/screen` and draws it. If the server is unreachable, it retries every 30 seconds. Hold the button while you speak. The RGB LED lights red while recording and blue while the board waits for the server. A 0.3-second minimum applies. The draft appears on the panel. Press once to send it. Press twice to cancel. The board then redraws the screen it showed before the recording.
+After a flash, reset, or power-on, the board posts to `/reset`, which restarts the vines at 25 silent days, and draws the frame that comes back. After a wake from sleep, it fetches `/screen` instead. If the server is unreachable, it retries every 30 seconds. Hold the button while you speak. The RGB LED lights red while recording and blue while the board waits for the server. A 0.3-second minimum applies. The draft appears on the panel. Press once to send it. Press twice to cancel. The board then redraws the screen it showed before the recording.
 
-If a request fails, the LED blinks red three times. A failed send keeps the draft, so press once to retry. The server keeps one draft per board in memory. A new recording replaces it, and a server restart discards it. The breadboard sketch stays awake and ignores `X-Sleep-Seconds`.
+After a flash, reset, or power-on, the sketch checks the wiring and prints two `CHECK` lines on the serial monitor. The LED blinks red three times if either fails.
+
+| Line | Meaning |
+| --- | --- |
+| `CHECK button: FAIL` | The pin reads pressed for a full second. The two wired legs are on the same side of the switch, or the pin is shorted to ground. |
+| `CHECK button: GPIO 1 reads released` | Not a pass yet. A disconnected button reads the same. Press it and look for a line that starts `Button down`. |
+| `CHECK mic: FAIL. Nothing drives DOUT` | The data pin follows the board's own pull resistors, so the mic is not sending. Check the DOUT wire, the mic's power and ground, SEL to ground, and that BCLK and LRCL are not swapped. |
+| `CHECK mic: FAIL. DOUT is stuck` | The data pin reads one value whatever the pull. Look for a short. |
+| `CHECK mic: SUSPECT` | The mic sends data, but some samples hit full scale. Sound does not do that, so bits are arriving corrupted. Check the solder joints and wire length on BCLK, LRCL, and DOUT, and the mic's ground. |
+| `CHECK mic: ok` | The mic drives the line, and a reading taken a second after start-up has no full-scale samples. |
+
+Each recording prints its length, peak, RMS, and a count of clipped samples. Speech peaks in the low thousands with none clipped. A clipped sample keeps the server from amplifying the clip, and the transcript comes back empty.
+
+Recording stays off until the board has drawn its first screen from the server. A press before then prints the reason, blinks the LED red, and retries the fetch.
+
+If a request fails, the LED blinks red three times. A failed send keeps the draft, so press once to retry. The server keeps one draft per board in memory. A new recording replaces it, and a server restart discards it.
+
+After 60 seconds without a press, the board enters deep sleep. The panel keeps its image. A draft still waiting for an answer is cancelled first, and the panel returns to the screen from before the recording. To change the delay, set `IDLE_SLEEP_MS` in the sketch.
+
+The button wakes the board. To record from sleep, hold the button, wait for the red LED, then speak. Wi-Fi joins while you talk. A short tap wakes the board and fetches `/screen`, and the panel redraws only if the frame changed. While asleep, the board also wakes once a day, fetches `/screen`, and sleeps again at once. A note from a peer appears at that wake or the next tap. To change the interval, set `TIMER_WAKE_SECONDS` in the sketch. `0` turns the timer off. The interval counts from the moment the board falls asleep, and the sketch ignores `X-Sleep-Seconds`.
+
+### Run the sender from a battery
+
+The perfboard build keeps every signal pin from the breadboard and adds an Adafruit PowerBoost 1000 for power.
+
+| From | To |
+| --- | --- |
+| 3.7 V LiPo JST plug | PowerBoost JST jack. Check that red is positive. |
+| PowerBoost 5V and GND | ESP32-S3 5V and GND |
+| PowerBoost EN and GND | Optional slide switch. Closing it turns the device off. |
+| ESP32-S3 3V3 and GND | Perfboard power rails for the microphone and panel. Neither takes 5 V. |
+
+### Check the wiring
+
+To check the wiring and the server before you flash the board sketch, flash `firmware/e2e` with the same command. Copy `secrets.h` into that folder first. At startup it lists the button, microphone, Wi-Fi, server, and token checks on the panel. Then hold the button and speak to see the draft frame. One press sends the note to your peers, and two presses cancel it.
+
+## Adafruit Feather ESP32-S2 sender
+
+The same board sketch selects Feather pins when built for the Adafruit Feather ESP32-S2. Use the 3.3 V supply and a common ground for the microphone and display. Connect two diagonal legs of the normally open momentary button to A4 and ground.
+
+| Peripheral | Feather header labels |
+| --- | --- |
+| I2S microphone | BCLK → 13, LRCL/WS → 12, DOUT → 11, SEL → GND |
+| Waveshare 2.9-inch V2 SPI module | CLK → SCK, DIN → MOSI, CS → 10, DC → 9, RST → 6, BUSY → 5 |
+
+Pin 13 also drives the red user LED, so it glows faintly while the microphone runs.
+
+Use the board-a credentials in `firmware/board/secrets.h`. From the Voice Ink directory, with the Feather's serial port in `PORT`, run:
+
+```sh
+arduino-cli compile --upload -p "$PORT" --fqbn esp32:esp32:adafruit_feather_esp32s2 firmware/board
+```
+
+The [wiring check](#check-the-wiring) in `firmware/e2e` builds for the Feather with the same board name.
+
+Wait for the first screen, hold A4's button while speaking, and release to review the transcript. A single press confirms delivery to the peer in the server directory. Two presses cancel and restore the previous frame. The receiver can retrieve a confirmed note later. This build sleeps after 60 seconds like the ESP32-S3 one, and the Feather's USB serial port disappears while it sleeps. Tap the button to wake it before you upload. See the [print files and enclosure assembly guide](enclosure/README.md).
 
 ## Device protocol
 
@@ -198,7 +256,8 @@ All device routes start with `/api/devices/:id` and require `Authorization: Bear
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| `GET /screen` | Daily timer wake or power-on | 200 and the latest incoming frame. |
+| `GET /screen` | Timer or button wake | 200 and a frame with the newest note between the board and its peers. |
+| `POST /reset` | Flash, reset, or power-on. No body. | 200 and the same frame as `/screen`, with the vines restarted at 25 silent days for the board and its peers. |
 | `POST /drafts` | Raw signed 16-bit little-endian mono PCM at 16 kHz. Use `application/octet-stream`. Chunked encoding is supported. Limit 512,000 bytes. | 201 and the confirmation frame with `X-Draft-Id`, or a notice frame with `X-Error`. No peer can see the draft. |
 | `POST /drafts/:draftId/send` | Button press while a draft shows. No body. | 201 and the sender's frame with `X-Message-Id`. The note goes to every peer. 410 and a notice frame if the board has no draft with that ID. |
 | `DELETE /drafts/:draftId` | Double press while a draft shows | 204. Redraw the screen from before the recording. |
@@ -229,5 +288,5 @@ Use an ESP32 Feather, a 2.9-inch 296×128 e-ink display, an Adafruit ICS-43434 I
 3. Set I2S to 16 kHz with 32-bit slots. Ground the mic's L/R pin and read the left channel. Convert each sample with `(int16_t)(raw32 >> 16)` and send it little-endian. The server removes DC offset and amplifies quiet clips. If 16 kHz capture sounds poor, sample at 32 kHz and average each pair of samples before sending.
 4. Buffer clips in PSRAM and POST them to `/drafts` once after release. A 15-second clip occupies 480,000 bytes. On a Feather without PSRAM, buffer the start while Wi-Fi connects and send the recording as one chunked upload. Finish the request on release. Use an HTTP timeout of at least 45 seconds.
 5. For any frame response, including a 410, 422, or 502, check the media type and byte count. Set `setRotation(1)`, clear the display buffer to white, and call `drawBitmap(0, 0, buf, 296, 128, EPD_BLACK)`. Perform one full refresh.
-6. Keep a copy of the last `/screen` or confirmed send frame. While a draft shows, stay awake. Count presses from the moment the draft starts drawing, including during the refresh. Once the button has been released for 0.5 seconds, POST `/drafts/:draftId/send` after one press, or DELETE the draft and redraw the copy after two. A repeated send returns 410 and does not duplicate the note.
+6. Keep a copy of the visible frame before recording, including any notice. While a draft shows, stay awake. Count presses from the moment the draft starts drawing, including during the refresh. Once the button has been released for 0.5 seconds, POST `/drafts/:draftId/send` after one press, or DELETE the draft and redraw the copy after two. A repeated send returns 410 and does not duplicate the note.
 7. Set the timer with `esp_sleep_enable_timer_wakeup((uint64_t)sleepSeconds * 1000000ULL)` and use the button as an `ext0` wake source. A send response schedules the next local wake even when it falls within the next hour. On network failure, a non-frame body, or an invalid timer header, keep the existing panel image and sleep for 3,600 seconds.

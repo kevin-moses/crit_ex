@@ -4,7 +4,7 @@ import { MAX_UPLOAD_BYTES, type Card, type Device } from './domain.ts';
 import { bitsToPng, renderFrame } from './render/frame.ts';
 import { RelayError, type VoiceRelay } from './relay.ts';
 import { secondsUntilWake, WAKE_GRACE_S } from './schedule.ts';
-import { draftCard, noteCard, noticeCard } from './screen.ts';
+import { draftCard, noticeCard } from './screen.ts';
 
 const STATUS = {
   unknown_device: 404, bad_token: 401, unsupported_media_type: 415, too_large: 413,
@@ -28,9 +28,9 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     next();
   });
 
-  function frame(res: Response, device: Device, card: Card, status: number, route: 'screen' | 'draft' | 'send') {
+  function frame(res: Response, device: Device, card: Card, status: number, route: 'screen' | 'reset' | 'draft' | 'send') {
     const bits = renderFrame(card);
-    const grace = route === 'screen' ? WAKE_GRACE_S : 0;
+    const grace = route === 'screen' || route === 'reset' ? WAKE_GRACE_S : 0;
     const sleep = secondsUntilWake(now(), device.wakeAt, device.timeZone, grace);
     console.info(`${device.id} ${route} sleep ${sleep}s`);
     res.status(status).set('X-Sleep-Seconds', String(sleep)).type('application/octet-stream').send(Buffer.from(bits));
@@ -39,6 +39,11 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
   app.get(base + '/screen', (_req, res) => {
     const device: Device = res.locals.device;
     frame(res, device, relay.screen(device), 200, 'screen');
+  });
+  app.post(base + '/reset', (_req, res) => {
+    const device: Device = res.locals.device;
+    relay.resetGrowth(device);
+    frame(res, device, relay.screen(device), 200, 'reset');
   });
   app.get(base + '/screen.png', (_req, res) => {
     const bits = renderFrame(relay.screen(res.locals.device));
@@ -71,7 +76,7 @@ export function createApp({ devices, relay, now }: Dependencies): express.Expres
     try {
       const message = relay.send(device, String(req.params.draftId));
       res.set('X-Message-Id', message.id);
-      frame(res, device, noteCard(device, message, relay.growth(devices.get(message.to[0])!)), 201, 'send');
+      frame(res, device, relay.screen(device), 201, 'send');
     } catch (error) {
       notice(res, device, error, 'send');
     }

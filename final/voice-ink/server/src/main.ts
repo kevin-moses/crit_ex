@@ -12,7 +12,8 @@ function main() {
   console.info(`speech-to-text: ${model}`);
   const port = Number(process.env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be 1 to 65535');
-  const devices = DeviceDirectory.parse(JSON.parse(readFileSync(process.env.DEVICES_FILE ?? 'devices.json', 'utf8')));
+  const devicesJson = process.env.DEVICES_JSON?.trim() || readFileSync(process.env.DEVICES_FILE ?? 'devices.json', 'utf8');
+  const devices = DeviceDirectory.parse(JSON.parse(devicesJson));
   const log = MessageLog.open(join(process.env.DATA_DIR ?? 'data', 'messages.jsonl'));
   const now = () => new Date();
   const relay = new VoiceRelay({ devices, log, stt, now });

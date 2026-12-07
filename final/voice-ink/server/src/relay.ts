@@ -54,9 +54,9 @@ export class VoiceRelay {
   send(from: Device, draftId: string): Message {
     const draft = this.#drafts.get(from.id);
     if (draft?.id !== draftId) throw new RelayError('draft_expired');
-    this.#drafts.delete(from.id);
     const message = { id: draft.id, from: draft.from, to: draft.to, sentAt: this.#now().toISOString(), text: draft.text };
     this.#deps.log.add(message);
+    this.#drafts.delete(from.id);
     console.info(`${from.id} -> ${draft.to.join(',')} ${JSON.stringify(draft.text.slice(0, 40))}`);
     return message;
   }
@@ -65,17 +65,23 @@ export class VoiceRelay {
     if (this.#drafts.get(from.id)?.id === draftId) this.#drafts.delete(from.id);
   }
 
+  resetGrowth(by: Device): void {
+    this.#deps.log.addReset({ reset: by.id, at: this.#now().toISOString() });
+    console.info(`${by.id} reset the vines`);
+  }
+
   growth(viewer: Device): Growth {
-    const sentAt = this.conversation(viewer, Infinity).map(note => note.sentAt);
+    const { sentAt, resetAt } = this.#deps.log.silenceFor(viewer);
     return {
       seed: circleSeed([viewer.id, ...viewer.peers]),
-      iteration: vineIteration(sentAt, viewer.timeZone, this.#now()),
+      iteration: vineIteration(sentAt, viewer.timeZone, this.#now(), resetAt),
     };
   }
 
+  // The newest note between the board and its peers, whichever of them sent it.
   screen(device: Device): Card {
-    const { devices, log } = this.#deps;
-    const latest = log.latestFor(device);
+    const { devices } = this.#deps;
+    const latest = this.conversation(device, 1).at(0);
     const growth = this.growth(device);
     return latest
       ? noteCard(devices.get(latest.from)!, latest, growth)
