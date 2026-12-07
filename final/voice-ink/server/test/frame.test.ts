@@ -69,24 +69,6 @@ test('PNG pixels match the bytes on the wire', async () => {
   }
 });
 
-test('the vines leave three clear pixels around every preview note at iteration 12', () => {
-  for (const [name, card] of cards) {
-    const note = renderFrame({ ...card, growth: { ...card.growth, iteration: 0 } });
-    const framed = renderFrame({ ...card, growth: { ...card.growth, iteration: 12 } });
-    for (let y = 0; y < PANEL.height; y++) {
-      for (let x = 0; x < PANEL.width; x++) {
-        if (inkAt(note, x, y)) {
-          assert.ok(inkAt(framed, x, y), name);
-        } else if (inkAt(framed, x, y)) {
-          for (let dy = -3; dy <= 3; dy++) {
-            for (let dx = -3; dx <= 3; dx++) assert.equal(inkAt(note, x + dx, y + dy), false, name);
-          }
-        }
-      }
-    }
-  }
-});
-
 test('foreground vines replace at least a fifth of the text pixels with white on every preview note', () => {
   for (const [name, card] of cards) {
     const note = renderFrame({ ...card, growth: { ...card.growth, iteration: 0 } });

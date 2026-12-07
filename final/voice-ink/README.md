@@ -18,7 +18,7 @@ The renderer sets text in [Creep](https://github.com/romeovs/creep), an 11 px bi
 
 ## The vines
 
-Each board starts with a small shoot at iteration 2. After the first note, every complete local day without a note between the board and its peers adds one iteration, up to 30. Through iteration 12, the vines frame the text and leave it clear. Then tendrils grow across the words. By about iteration 28, they cover most of the note.
+At iteration 2, each board shows shoots just entering at the top and bottom edges. After the first note, every complete local day without a note between the board and its peers adds one iteration, up to 30. The shoots grow in pairs toward the middle of the panel, coil around each other where they meet, then run sideways along the middle line. They start crossing the words at about iteration 4. Tendrils branch off them as the days pass. By iteration 12 they cover about half the note, and by about iteration 20 most of it.
 
 The first note on a local day keeps half the growth above 2, rounded down. After a month of silence, a note brings the vines from 30 to 16. A note the next day brings them to 9. More notes on the same day leave the vines at that day's level. To make a note clear the vines back to 2, set `KEEP` to `0` in `server/src/growth.ts`.
 
