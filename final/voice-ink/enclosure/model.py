@@ -15,11 +15,6 @@ DEPTH, FACE, WALL = 42, 2.4, 2.4
 # Body of the four-leg tactile button. Its square socket adds 0.3 mm for a printed hole.
 BUTTON_BODY = 10.0
 POSTS = [(x, y) for x in (6, W - 6) for y in (6, H - 6)]
-# Waveshare 2.9-inch carrier board. Its four 2.0 mm holes sit 2.5 mm in from each edge.
-DISPLAY = (89.5, 38.0)
-DISPLAY_HOLE = 2.5
-DISPLAY_PEG = 1.5
-DISPLAY_LAND = 1.3           # PCB above the face. The glass is 1.05 mm thick.
 
 # USB bay. The Feather ESP32-S2 and the PowerBoost 1000C are both 22.86 mm wide, with the
 # USB connector centred on the short edge and 2.5 mm holes 2.54 mm in from that corner.
@@ -165,15 +160,9 @@ def vine_tray(design, board='feather'):
 
 def lid():
     part = rounded_box(0, 0, 0, W, H, FACE, 6)
-    # Face-down print. The window frames the glass without touching it.
+    # Face-down print. The inside is flat around the window. The 79 x 36.7 mm glass drops into
+    # the window and the short ends of the 89.5 x 38 mm carrier lie on the face, held by tape.
     boolean(part, rounded_box(11.8, 19.8, -1, 81, 38.4, FACE+2, 1))
-    # The carrier is centred on the window. Each corner hole drops onto a peg, and the land
-    # under it carries the bare PCB corner beside the ribbon notch, clear of the glass.
-    x0, y0 = 52.3 - DISPLAY[0]/2, 39 - DISPLAY[1]/2
-    for x in (x0 + DISPLAY_HOLE, x0 + DISPLAY[0] - DISPLAY_HOLE):
-        for y, land_y in ((y0 + DISPLAY_HOLE, y0), (y0 + DISPLAY[1] - DISPLAY_HOLE, y0 + DISPLAY[1] - 7)):
-            pad(part, x-1.6, land_y, 3.2, 7, FACE+DISPLAY_LAND)
-            boolean(part, pin(x, y, FACE+DISPLAY_LAND-0.2, DISPLAY_PEG, 1.6+1.0+0.2), 'UNION')
     side = BUTTON_BODY + 0.3
     boolean(part, rounded_box(111-side/2, 39-side/2, -1, side, side, FACE+2, 0.3))
     for dx, dy in ((0, 0), (2.8, 0), (-2.8, 0), (0, 2.8), (0, -2.8)):
